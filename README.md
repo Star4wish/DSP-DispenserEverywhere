@@ -32,7 +32,7 @@
 
 ## 安装
 
-1. 安装 **BepInEx 5.4.17**（Thunderstore 的 `xiaoye97-BepInExPack`）；
+1. 安装 **BepInEx 5.4.17**（Thunderstore 的 `xiaoye97-BepInEx`）；
 2. 把 `DSP-DispenserEverywhere.dll` 放进 `BepInEx/plugins/DSP-DispenserEverywhere/`；
 3. 启动游戏。与 **MultipleDelivery（六格配送器）** 可同时安装。
 
