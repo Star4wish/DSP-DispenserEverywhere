@@ -1,1 +1,1 @@
-{  "name": "DispenserEverywhere",  "version_number": "1.2.2",  "website_url": "",  "description": "物流配送器全建筑挂载：把配送器装在制造台 / 熔炉 / 化工厂 / 战场分析基站上，并从大型采矿机取货。与 MultipleDelivery（六格配送器）兼容。",  "dependencies": [    "xiaoye97-BepInExPack-5.4.17"  ]}
+{  "name": "DispenserEverywhere",  "version_number": "1.2.2",  "website_url": "",  "description": "物流配送器全建筑挂载：把配送器装在制造台 / 熔炉 / 化工厂 / 战场分析基站上，并从大型采矿机取货。与 MultipleDelivery（六格配送器）兼容。",  "dependencies": [    "xiaoye97-BepInEx-5.4.17"  ]}

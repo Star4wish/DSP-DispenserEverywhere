@@ -6,6 +6,7 @@
   - 放置参数：`heightDelta = -6.00m`（顶部圆盘下方约 3m、到中部圆盘高度），局部偏移 `localOffset = (+3.60, 0, 0)`（模型左侧圆盘中心），朝向不变；
   - 旧存档里的对撞机配送器（含隐藏产物配送器）读档时自动迁移到新位置（实测宿主 21：dispenser 22/隐藏 27 从 `(-110.08,-49.15,175.88)` → `(-104.83,-50.59,171.49)`）；
   - 其他三类宿主（3009/2714/2308）参数不变。
+- **Thunderstore 依赖修正**：`manifest.json` 的 BepInEx 依赖由不存在的 `xiaoye97-BepInExPack-5.4.17` 改为实际包名 `xiaoye97-BepInEx-5.4.17`（Thunderstore 上传不再报 “No matching package found”）；DLL 与功能不变。
 - 版本 1.2.2。
 
 ## 1.2.1
