@@ -1,0 +1,19 @@
+# Build outputs
+bin/
+obj/
+dist/
+
+# IDE / user files
+.vs/
+*.user
+*.suo
+
+# Local packaging / test artifacts
+*.zip
+*.log
+devcmd.txt
+devout.txt
+
+# OS junk
+Thumbs.db
+.DS_Store
