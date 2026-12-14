@@ -23,7 +23,7 @@ namespace DispenserEverywhere
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Guid = "star4wish.dsp.dispensereverywhere";
-        public const string Version = "1.2.2";
+        public const string Version = "1.3.0";
 
         internal static Plugin Instance;
         internal static ManualLogSource LogSource;
@@ -53,6 +53,8 @@ namespace DispenserEverywhere
 
         private void Update()
         {
+            try { FlightControlTech.EnsureRegistered(); }
+            catch (Exception ex) { Logger.LogError("[DispenserEverywhere] FlightControlTech.EnsureRegistered 异常：" + ex); }
             try
             {
                 if (ModConfig.Enabled.Value) HiddenDispensers.Update();

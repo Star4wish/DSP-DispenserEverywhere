@@ -183,6 +183,12 @@ namespace DispenserEverywhere.Dev
                 case "setdisp": return CmdSetDispenser(parts);
                 case "disps": return CmdDispensers();
                 case "refresh": return CmdRefresh();
+                case "techlist": return CmdTechList(parts);
+                case "techinfo": return CmdTechInfo(parts);
+                case "techstate": return CmdTechState(parts);
+                case "techui": return CmdTechUi(parts);
+                case "techqueue": return CmdTechQueue(parts);
+                case "techhash": return CmdTechHash(parts);
                 default: return "未知命令：" + cmd + "（输入 help 查看）";
             }
         }
@@ -203,6 +209,158 @@ namespace DispenserEverywhere.Dev
                  + "recipes [type] [limit]（按配方类型列 id）| recipeinfo <recipeId>\n"
                  + "e2e [produced]  ← 一键端到端（制造台供给 → 储物仓需求）；e2echeck 查看结果\n"
                  + "simplace <hostEntityId> [dispenser=2107]  ← 模拟鼠标放置（走 BuildTool_Addon 全流程，验证放置补丁）";
+        }
+
+        // ───────────────────────── 科技诊断（只读） ─────────────────────────
+
+        private static string CmdTechList(string[] parts)
+        {
+            int pageFilter = parts.Length > 1 ? int.Parse(parts[1]) : -1;
+            var sb = new StringBuilder();
+            var arr = LDB.techs != null ? LDB.techs.dataArray : null;
+            if (arr == null) return "LDB.techs 未加载";
+            sb.AppendLine("tech count=" + arr.Length);
+            for (int i = 0; i < arr.Length; i++)
+            {
+                var t = arr[i];
+                if (t == null) { sb.AppendLine("[" + i + "] null"); continue; }
+                if (pageFilter >= 0 && t.page != pageFilter) continue;
+                sb.AppendLine("[" + i + "] id=" + t.ID + " page=" + t.page + " lv=" + t.Level + "/" + t.MaxLevel
+                    + " pos=" + t.Position.ToString("F1") + " pub=" + t.Published + " lab=" + t.IsLabTech
+                    + " name=" + t.Name + " nameTr=" + t.name
+                    + " items=" + JoinInts(t.Items) + " pts=" + JoinInts(t.ItemPoints) + " hash=" + t.HashNeeded
+                    + " fn=" + JoinInts(t.UnlockFunctions) + " val=" + JoinDoubles(t.UnlockValues)
+                    + " pre=" + JoinInts(t.PreTechs) + " imp=" + JoinInts(t.PreTechsImplicit)
+                    + " recipes=" + JoinInts(t.UnlockRecipes) + " icon=" + t.IconPath + " tag=" + t.IconTag);
+            }
+            return sb.ToString();
+        }
+
+        private static string CmdTechInfo(string[] parts)
+        {
+            if (parts.Length < 2) return "用法：techinfo <techId>";
+            int id = int.Parse(parts[1]);
+            var t = LDB.techs.Select(id);
+            if (t == null) return "科技不存在：" + id;
+            var state = GameMain.history != null && GameMain.history.techStates.ContainsKey(id)
+                ? GameMain.history.techStates[id] : default(TechState);
+            var sb = new StringBuilder();
+            sb.AppendLine("id=" + t.ID + " name=" + t.Name + " nameTr=" + t.name + " sid=" + t.SID + " sidTr=" + t.sid);
+            sb.AppendLine("desc=" + t.Desc);
+            sb.AppendLine("descTr=" + t.description);
+            sb.AppendLine("conclusion=" + t.Conclusion);
+            sb.AppendLine("pub=" + t.Published + " lab=" + t.IsLabTech + " hidden=" + t.IsHiddenTech + " obsolete=" + t.IsObsolete + " page=" + t.page);
+            sb.AppendLine("level=" + t.Level + " max=" + t.MaxLevel + " coef=" + t.LevelCoef1 + "," + t.LevelCoef2 + " hash=" + t.HashNeeded);
+            sb.AppendLine("position=" + t.Position.ToString("F3") + " iconPath=" + t.IconPath + " iconTag=" + t.IconTag
+                + " iconTagString=" + t.iconTagString + " iconNameTagString=" + t.iconNameTagString);
+            var sprite = t.iconSprite;
+            sb.AppendLine("iconSprite=" + (sprite != null ? sprite.name + " rect=" + sprite.rect.ToString() : "null"));
+            sb.AppendLine("items=" + JoinInts(t.Items) + " points=" + JoinInts(t.ItemPoints));
+            sb.AppendLine("pre=" + JoinInts(t.PreTechs) + " implicit=" + JoinInts(t.PreTechsImplicit) + " preMax=" + t.PreTechsMax
+                + " preItem=" + JoinInts(t.PreItem));
+            sb.AppendLine("unlockRecipes=" + JoinInts(t.UnlockRecipes) + " addItems=" + JoinInts(t.AddItems) + " addCounts=" + JoinInts(t.AddItemCounts));
+            sb.AppendLine("functions=" + JoinInts(t.UnlockFunctions) + " values=" + JoinDoubles(t.UnlockValues));
+            sb.AppendLine("propertyOverrideItems=" + JoinInts(t.PropertyOverrideItems) + " counts=" + JoinInts(t.PropertyItemCounts));
+            sb.AppendLine("unlockText=" + t.UnlockFunctionText(new StringBuilder()).Replace("\r\n", " | ").Replace("\n", " | "));
+            sb.AppendLine("preTechArray=" + ArrayIds(t.preTechArray) + " postTechArray=" + ArrayIds(t.postTechArray)
+                + " itemArray=" + ArrayIds(t.itemArray) + " unlockRecipeArray=" + ArrayIds(t.unlockRecipeArray));
+            sb.AppendLine("state: unlocked=" + state.unlocked + " cur=" + state.curLevel + "/" + state.maxLevel
+                + " hash=" + state.hashUploaded + "/" + state.hashNeeded + " uPointPerHash=" + state.uPointPerHash);
+            return sb.ToString();
+        }
+
+        private static string CmdTechState(string[] parts)
+        {
+            var h = GameMain.history;
+            if (h == null) return "无 history";
+            var sb = new StringBuilder();
+            sb.AppendLine("history diff=" + (h != null) + " techStates=" + (h.techStates != null ? h.techStates.Count : -1)
+                + " currentTech=" + h.currentTech + " techQueue=" + JoinInts(h.techQueue));
+            sb.AppendLine("logisticCourierSpeed=" + h.logisticCourierSpeed.ToString("R")
+                + " scale=" + h.logisticCourierSpeedScale.ToString("R")
+                + " modified=" + h.logisticCourierSpeedModified.ToString("R")
+                + " carries=" + h.logisticCourierCarries + " maxAngle=" + h.dispenserDeliveryMaxAngle);
+            if (parts.Length > 1)
+            {
+                int id = int.Parse(parts[1]);
+                sb.AppendLine("tech " + id + ": " + CmdTechInfo(parts).Replace("\n", "\n  "));
+            }
+            return sb.ToString();
+        }
+
+        private static string CmdTechUi(string[] parts)
+        {
+            var ui = UIRoot.instance != null ? UIRoot.instance.uiGame : null;
+            if (ui == null || ui.techTree == null) return "UIGame/techTree 未就绪";
+            var tree = ui.techTree;
+            if (!tree.active) ui.OpenTechTree();
+            int id = parts.Length > 1 ? int.Parse(parts[1]) : FlightControlTech.RegisteredId;
+            if (id > 2000) tree.SelectTech(id);
+            var sb = new StringBuilder();
+            sb.AppendLine("active=" + tree.active + " page=" + tree.page + " nodes=" + tree.nodes.Count
+                + " selected=" + (tree.selected != null ? tree.selected.techProto.ID.ToString() : "null")
+                + " graph1=" + tree.graphGroup1.anchoredPosition.ToString("F1"));
+            if (id > 0 && tree.nodes.TryGetValue(id, out var node))
+            {
+                var icon = node.techIcon != null ? node.techIcon.sprite : null;
+                sb.AppendLine("node id=" + node.techProto.ID + " title=" + node.titleText.text + " title2=" + node.titleText2.text
+                    + " desc=" + node.techDescText.text.Replace("\n", " | ")
+                    + " unlock=" + node.unlockText.text + " icon=" + (icon != null ? icon.name : "null")
+                    + " panelPos=" + node.panelRect.anchoredPosition.ToString("F1"));
+            }
+            else
+            {
+                sb.AppendLine("node " + id + " NOT FOUND in tree.nodes");
+            }
+            return sb.ToString();
+        }
+
+        private static string CmdTechQueue(string[] parts)
+        {
+            var h = GameMain.history;
+            if (h == null) return "无 history";
+            int id = parts.Length > 1 ? int.Parse(parts[1]) : FlightControlTech.RegisteredId;
+            bool can = h.CanEnqueueTech(id);
+            bool pre = h.PreTechUnlocked(id);
+            if (can) h.EnqueueTech(id);
+            return "tech=" + id + " registered=" + (LDB.techs.Select(id) != null) + " preUnlocked=" + pre
+                + " canEnqueue=" + can + " currentTech=" + h.currentTech + " techQueue=" + JoinInts(h.techQueue)
+                + " state=" + DescribeTechState(h, id);
+        }
+
+        private static string CmdTechHash(string[] parts)
+        {
+            var h = GameMain.history;
+            if (h == null) return "无 history";
+            long amount = parts.Length > 1 ? long.Parse(parts[1]) : 0;
+            int id = h.currentTech;
+            if (amount > 0) h.AddTechHash(amount);
+            return "currentTech=" + id + " added=" + amount + " nowCurrent=" + h.currentTech
+                + " state=" + DescribeTechState(h, id)
+                + " courierSpeed=" + h.logisticCourierSpeedModified.ToString("R")
+                + " scale=" + h.logisticCourierSpeedScale.ToString("R");
+        }
+
+        private static string DescribeTechState(GameHistoryData h, int id)
+        {
+            if (!h.techStates.TryGetValue(id, out var s)) return "missing";
+            return "unlocked=" + s.unlocked + " cur=" + s.curLevel + "/" + s.maxLevel + " hash=" + s.hashUploaded + "/" + s.hashNeeded;
+        }
+
+        private static string JoinDoubles(double[] a)
+        {
+            if (a == null) return "null";
+            var parts = new string[a.Length];
+            for (int i = 0; i < a.Length; i++) parts[i] = a[i].ToString("R");
+            return string.Join(",", parts);
+        }
+
+        private static string ArrayIds<T>(T[] a) where T : Proto
+        {
+            if (a == null) return "null";
+            var parts = new string[a.Length];
+            for (int i = 0; i < a.Length; i++) parts[i] = a[i] != null ? a[i].ID.ToString() : "null";
+            return "[" + string.Join(",", parts) + "]";
         }
 
         private static string CmdPlayer()
