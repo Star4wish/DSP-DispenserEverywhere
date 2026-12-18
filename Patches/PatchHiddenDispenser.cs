@@ -15,8 +15,9 @@ namespace DispenserEverywhere.Patches
         internal static bool CreateEntityDisplayComponents_Prefix(PlanetFactory __instance, int entityId)
         {
             if (!ModConfig.Enabled.Value) return true;
-            if (HiddenDispensers.IsCreatingHidden) return false;
-            if (HiddenDispensers.IsHiddenEntity(__instance, entityId)) return false;
+            if (!DispenserPlanetSystem.TryGet(__instance, out var system)) return true;
+            if (system.IsCreatingHidden) return false;
+            if (system.IsHiddenEntity(__instance, entityId)) return false;
             return true;
         }
     }
@@ -31,7 +32,7 @@ namespace DispenserEverywhere.Patches
         {
             if (__instance == null || __instance.id <= 0 || __instance.energyMax <= 0) return;
             if (!ModConfig.Enabled.Value) return;
-            if (HiddenDispensers.IsHiddenDispenserId(__instance.id)) __instance.energyPerTick = __instance.energyMax;
+            if (DispenserWeakIndex.IsHidden(__instance)) __instance.energyPerTick = __instance.energyMax;
         }
     }
 
@@ -53,7 +54,7 @@ namespace DispenserEverywhere.Patches
                 if (factory == null || factory.factorySystem == null) return;
                 var pool = factory.factorySystem.assemblerPool;
                 if (pool == null || asmId >= pool.Length || pool[asmId].id != asmId) return;
-                HiddenDispensers.OnRecipeChanged(factory, pool[asmId].entityId);
+                if (DispenserPlanetSystem.TryGet(factory, out var system)) system.OnRecipeChanged(factory, pool[asmId].entityId);
             }
             catch (Exception ex)
             {
@@ -74,7 +75,8 @@ namespace DispenserEverywhere.Patches
             {
                 if (!ModConfig.Enabled.Value || factory == null || objectId <= 0) return;
                 if (objectId >= factory.entityPool.Length) return;
-                if (factory.entityPool[objectId].assemblerId > 0) HiddenDispensers.OnRecipeChanged(factory, objectId);
+                if (factory.entityPool[objectId].assemblerId > 0 && DispenserPlanetSystem.TryGet(factory, out var system))
+                    system.OnRecipeChanged(factory, objectId);
             }
             catch { }
         }
@@ -87,7 +89,8 @@ namespace DispenserEverywhere.Patches
             {
                 if (!ModConfig.Enabled.Value || factory == null || entityId <= 0) return;
                 if (entityId >= factory.entityPool.Length) return;
-                if (factory.entityPool[entityId].assemblerId > 0) HiddenDispensers.OnRecipeChanged(factory, entityId);
+                if (factory.entityPool[entityId].assemblerId > 0 && DispenserPlanetSystem.TryGet(factory, out var system))
+                    system.OnRecipeChanged(factory, entityId);
             }
             catch { }
         }
@@ -111,8 +114,9 @@ namespace DispenserEverywhere.Patches
                 var factory = __instance.factory;
                 if (factory == null && GameMain.data != null) factory = GameMain.data.localLoadedPlanetFactory;
                 if (factory == null || factory.planet == null) return;
+                if (!DispenserPlanetSystem.TryGet(factory, out var system)) return;
                 TempHidden.Clear();
-                HiddenDispensers.CollectHiddenEntityIds(factory.planet.id, TempHidden);
+                system.CollectHiddenEntityIds(TempHidden);
                 if (TempHidden.Count == 0) return;
                 int removed = 0;
                 for (int i = 0; i < TempHidden.Count; i++)

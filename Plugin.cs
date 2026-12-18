@@ -4,29 +4,30 @@ using BepInEx.Logging;
 using DispenserEverywhere.Core;
 using DispenserEverywhere.Dev;
 using DispenserEverywhere.Patches;
+using DSPCore;
 using HarmonyLib;
 
 namespace DispenserEverywhere
 {
     /// <summary>
-    /// 物流配送器「全建筑挂载」。
+    /// 物流配送器「全建筑挂载」——DSPCore 原生重构版。
     ///
-    /// 核心思路（详见开发文档）：
-    ///  1. 放置放行：BuildTool_Addon 的白名单宿主（制造台族 / 熔炉族 / 化工厂 / 战场分析基站）；
-    ///  2. 宿主解析：建造时给没有 storageId 的宿主补一个「虚拟仓储」（真实 StorageComponent），
-    ///     从而让原版 PlanetTransport.ConnectToDispenser 与两个 MOD 的 tick 都能原样工作；
-    ///  3. 取放改道：虚拟仓储的 PickFromStorage / InsertIntoStorage（含 Precalc）转译到
-    ///     装配器的 produced[] / served[]，不往虚拟仓储里存任何物品（卸载 MOD 不产生复制/丢失）。
+    /// 引导由 DSPCore 托管：DspCore.Bind → OptionsSection 配置 → Data 科技内容 → Patch 条件补丁平台
+    /// → PlanetSystem 每星球状态/Tick/侧车存档 → Lifecycle.OnUpdate 开发命令台（仅开发期）。
+    /// 业务仍围绕三点：放置放行、空虚拟仓储让原版连接成立、真实库存改写到装配器/大矿机。
     /// </summary>
-    [BepInPlugin(Guid, "DispenserEverywhere", Version)]
+    [BepInPlugin(Guid, PluginName, Version)]
+    [BepInDependency(DSPCorePlugin.PluginGuid)]
     [BepInProcess("DSPGAME.exe")]
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Guid = "star4wish.dsp.dispensereverywhere";
-        public const string Version = "1.3.0";
+        public const string PluginName = "DispenserEverywhere";
+        public const string Version = "2.0.0";
 
         internal static Plugin Instance;
         internal static ManualLogSource LogSource;
+        internal static ModContext Mod;
         internal static Harmony Harmony;
 
         private void Awake()
@@ -35,37 +36,33 @@ namespace DispenserEverywhere
             LogSource = Logger;
             try
             {
-                ModConfig.Init(Config);
+                Mod = DspCore.Bind(this);
+                Mod.SetDisplayName(Localization.ModTitleKey);
+                Localization.Register(Mod);
+                ModConfig.Init(Mod);
                 Log.Init();
+
+                FlightControlTech.Register(Mod);
+                Mod.PlanetSystem<DispenserPlanetSystem>(DispenserPlanetSystem.PlanetSystemId);
+                // DSPCore 0.2.0 的星球系统 Update 在并行工厂更新路径下不触发；隐藏产物队列由 DSPCore 帧级 Lifecycle 驱动。
+                Lifecycle.OnUpdate(DispenserPlanetSystem.TickAll);
+                Lifecycle.OnDestroyed(DispenserPlanetSystem.ClearRuntimeRegistry);
+
                 Harmony = new Harmony(Guid);
-                PatchRegistry.InstallAll(Harmony);
+                DispenserEverywhere.Patches.PatchRegistry.InstallAll(Mod, Harmony);
+
                 if (ModConfig.EnableDevConsole.Value)
                 {
-                    DevHarness.Init();
+                    DevHarness.Init(Mod);
+                    Lifecycle.OnUpdate(DevHarness.Tick);
+                    Lifecycle.OnDestroyed(DevHarness.Shutdown);
                 }
-                Log.Info("[DispenserEverywhere] 已加载 v" + Version + "（Harmony 补丁已安装）");
+                Log.Info("[DispenserEverywhere] 已加载 v" + Version + "（DSPCore " + DspCore.Version + " 原生）");
             }
             catch (Exception ex)
             {
                 Logger.LogError("[DispenserEverywhere] 初始化失败：" + ex);
             }
-        }
-
-        private void Update()
-        {
-            try { FlightControlTech.EnsureRegistered(); }
-            catch (Exception ex) { Logger.LogError("[DispenserEverywhere] FlightControlTech.EnsureRegistered 异常：" + ex); }
-            try
-            {
-                if (ModConfig.Enabled.Value) HiddenDispensers.Update();
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError("[DispenserEverywhere] HiddenDispensers.Update 异常：" + ex);
-            }
-            if (!ModConfig.EnableDevConsole.Value) return;
-            try { DevHarness.Tick(); }
-            catch (Exception ex) { Logger.LogError("[DispenserEverywhere] DevHarness.Tick 异常：" + ex); }
         }
 
         private void OnDestroy()

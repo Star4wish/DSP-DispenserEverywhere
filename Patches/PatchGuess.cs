@@ -29,7 +29,7 @@ namespace DispenserEverywhere.Patches
         {
             if (!ModConfig.Enabled.Value || !ModConfig.EnableRecipeGuess.Value) return true;
             if (__instance == null || factory == null) return true;
-            if (!VirtualStorages.TryGet(__instance, out var binding)) return true;
+            if (!DispenserPlanetSystem.TryGetBinding(__instance, out var binding)) return true;
             if (binding.Kind != HostKind.Assembler) return true;
             // 建造时的原版自动猜测（非用户点击）：跳过，保持筛选为空，避免虚拟仓储被误猜成奇怪物品
             if (!_explicitClick)
@@ -133,7 +133,7 @@ namespace DispenserEverywhere.Patches
             if (pool == null || dispenserId >= pool.Length) return true;
             var d = pool[dispenserId];
             if (d == null || d.id != dispenserId) return true;
-            if (!VirtualStorages.TryGet(d, out var binding) || binding.Kind != HostKind.Assembler) return true;
+            if (!DispenserPlanetSystem.TryGetBinding(d, out var binding) || binding.Kind != HostKind.Assembler) return true;
 
             PatchGuessFilter.BeginExplicit();
             try { d.GuessFilter(factory); }

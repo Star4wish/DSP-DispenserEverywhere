@@ -20,6 +20,7 @@ namespace DispenserEverywhere.Patches
             if (!ModConfig.Enabled.Value || __result <= 0) return;
             var factory = __instance.factory;
             if (factory == null) return;
+            if (!DispenserPlanetSystem.TryGet(factory, out var system)) return;
             var pool = __instance.dispenserPool;
             if (pool == null || __result >= pool.Length) return;
             var dispenser = pool[__result];
@@ -36,7 +37,7 @@ namespace DispenserEverywhere.Patches
             var kind = HostKinds.Classify(factory, host);
             if (!HostKinds.IsVirtual(kind)) return;
 
-            var storage = VirtualStorages.EnsureFor(factory, host);
+            var storage = system.EnsureVirtualStorage(factory, host);
             if (storage != null)
             {
                 Log.Info("[Create] 配送器 " + __result + " 挂到宿主 " + host + "（" + kind + "），虚拟仓储 id="
@@ -52,37 +53,10 @@ namespace DispenserEverywhere.Patches
             if (dispenserId <= 0 || storageId <= 0) return;
 
             var factory = __instance.factory;
-            var fs = factory?.factoryStorage;
-            if (fs?.storagePool == null || storageId >= fs.storagePool.Length) return;
-
-            var storage = fs.storagePool[storageId];
-            if (storage == null || storage.entityId <= 0) return;
-
-            var kind = HostKinds.Classify(factory, storage.entityId);
-            if (!HostKinds.IsVirtual(kind)) return;
-
-            VirtualStorages.Register(factory, storage.entityId, kind, storage);
-
-            // 旧存档/旧蓝图迁移：命中位置覆盖表的宿主，把已存在的配送器挪到新位置/朝向
-            try
-            {
-                int host = HostKinds.HostEntityForStorage(factory, storage);
-                var d = __instance.dispenserPool[dispenserId];
-                if (host > 0 && d != null && d.id == dispenserId && d.entityId > 0)
-                {
-                    HostKinds.RepositionDispenserEntity(factory, host, d.entityId);
-                }
-            }
-            catch { }
-
-            // 实体配送器接上装配器族宿主 → 排入「确保隐藏产物配送器存在」队列（主线程下一帧处理）
-            if (kind == HostKind.Assembler
-                && factory.planet != null
-                && !HiddenDispensers.IsImporting(factory.planet.id)
-                && !HiddenDispensers.IsBusy)
-            {
-                HiddenDispensers.OnPhysicalDispenserConnected(factory, dispenserId);
-            }
+            if (factory == null) return;
+            // 读档时 DSPCore 星球系统在 .dspcore Postload 才创建；此时由系统 Init 扫描连接重建绑定。
+            if (!DispenserPlanetSystem.TryGet(factory, out var system)) return;
+            system.OnDispenserConnected(factory, dispenserId, storageId);
         }
     }
 
@@ -100,7 +74,10 @@ namespace DispenserEverywhere.Patches
             if (!ModConfig.Enabled.Value || __result <= 0) return;
             try
             {
-                DispenserLinker.OnEntityBuilt(__instance, __result, prebuildId);
+                if (DispenserPlanetSystem.TryGet(__instance, out var system))
+                {
+                    system.Linker.OnEntityBuilt(__instance, __result, prebuildId);
+                }
             }
             catch (System.Exception ex)
             {
@@ -116,7 +93,7 @@ namespace DispenserEverywhere.Patches
             try
             {
                 // 预建造 id 可能被回收复用：新预建造创建时清掉旧的「预建造→实体」映射
-                DispenserLinker.ClearPrebuild(__instance.planet.id, __result);
+                if (DispenserPlanetSystem.TryGet(__instance, out var system)) system.Linker.ClearPrebuild(__result);
             }
             catch { }
         }
@@ -125,23 +102,33 @@ namespace DispenserEverywhere.Patches
         [HarmonyPatch("Import")]
         internal static void Import_Prefix(PlanetFactory __instance)
         {
-            try { DispenserLinker.ClearPlanet(__instance.planet.id); } catch { }
-            try { HiddenDispensers.OnFactoryImportBegin(__instance); } catch { }
+            try
+            {
+                if (DispenserPlanetSystem.TryGet(__instance, out var system)) system.OnFactoryImportBegin();
+            }
+            catch (System.Exception ex) { Log.Error("[PlanetSystem] Import 前缀异常：" + ex); }
         }
 
         [HarmonyPostfix]
         [HarmonyPatch("Import")]
         internal static void Import_Postfix(PlanetFactory __instance)
         {
-            try { HiddenDispensers.OnFactoryImportEnd(__instance); } catch { }
+            try
+            {
+                if (DispenserPlanetSystem.TryGet(__instance, out var system)) system.OnFactoryImported();
+            }
+            catch (System.Exception ex) { Log.Error("[PlanetSystem] Import 后置异常：" + ex); }
         }
 
         [HarmonyPrefix]
         [HarmonyPatch("Free")]
         internal static void Free_Prefix(PlanetFactory __instance)
         {
-            try { DispenserLinker.ClearPlanet(__instance.planet.id); } catch { }
-            try { HiddenDispensers.OnFactoryFree(__instance.planet.id); } catch { }
+            try
+            {
+                if (DispenserPlanetSystem.TryGet(__instance, out var system)) system.OnFactoryFree();
+            }
+            catch { }
         }
     }
 }

@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 2.0.0
+
+- **DSPCore 0.2.0 原生重构（破坏性架构版本，不考虑 v1 旧存档兼容）**：
+  - 插件入口改为 `[BepInDependency(DSPCorePlugin.PluginGuid)]` + `DspCore.Bind(this)`；`manifest.json` 新增必需依赖 `DSPModding-DSPCore-0.2.0`。
+  - **配置**：`ModConfig` 全面改用 DSPCore `OptionsSection(...).ForSettingsPage()` 与 `OptionEntry<T>`；保留原 Section/Key/默认值，同时出现在游戏「设置 → 模组设置」页。
+  - **综合飞控系统**：删除等待 `LDBTool.Finshed`、直接扩写 `LDB.techs.dataArray`、同步 `dataIndices`、反射私有字段与 `Plugin.Update` 轮询；改用 `mod.Data(data => data.CreateTech("flight-control-system", ...))` + `.AsUpgrade()` + `.Matrix(...)` + `.Position(...)` + `.Configure(...)`。ID 由 DSPCore 稳定 ID 分配（首选 2099），页面显式投射为升级页，名称/描述/结论经 DSPCore 本地化 Key（zh-CN/en-US）注册与翻译，图标沿用原版紫糖 ItemProto 数据。
+  - **补丁平台**：新增 `DSPCore.Patches` 登记入口 `mod.Patch(Plugin.Guid + ":game-hooks", ...)`；保留的 Harmony 钩子只负责调用模组的 DSPCore 原生运行时组件。
+  - **生命周期与状态**：新增 `DispenserPlanetSystem : CorePlanetSystem`，每星球独立持有虚拟仓储绑定、`DispenserLinker`（原静态预建造→实体映射改为实例状态）、隐藏配送器注册表/待处理队列；删除 `HiddenDispensers`、`VirtualStorages` 两个全局静态注册表类，原 `DispenserLinker` 重写为实例化实现。隐藏队列由 `DSPCore.Lifecycle.OnUpdate` 驱动的 `TickAll` 每帧排空（实机确认 DSPCore 0.2.0 的 `CorePlanetSystem.Update` 只覆盖串行 `FactorySystem.GameTick`，并行工厂更新路径不触发；`Update` 仍保留为幂等兼容入口）。
+  - **存档**：隐藏映射通过 `CorePlanetSystem.Export/Import` 写入 DSPCore `.dspcore` 侧车（格式版本 1）；`Init/IntoOtherSave/Free` 维护状态，`PlanetFactory.Import` 后从原版连接自愈重建；无需旧版自定义段。
+  - **读档时序**：`PlanetFactory.Import` 前后置通知所属星球系统；系统 `Init` 也执行重建，兼容 DSPCore 在 `.dspcore` Postload 创建系统的加载路径。
+  - **DispenserComponent 钩子**：仅 Precalc/充能这类没有 `PlanetFactory` 参数的回调使用 `ConditionalWeakTable` 弱索引找到所属星球系统；条目随系统清理，不再跨星球/跨存档常驻。
+  - **DevHarness**：命令通道改由 `DSPCore.Lifecycle.OnUpdate/OnDestroyed` 驱动，全部对隐藏配送器/Linker 的调用改走当前工厂的 `DispenserPlanetSystem`。
+- 版本号升至 **2.0.0**（csproj / manifest / Plugin 常量 / 文档一致）；Release 构建 0 警告 0 错误。本版本不依赖 CommonAPI、LDBTool（仅保留 BepInEx 5.4.17 自带 Harmony 与 DSPCore）。新增 `tools/verify-dspcore.ps1` 离线校验（10 项全通过）。
+- **隔离实机冒烟通过**（仅 `BepInEx 5.4.17 + DSPCore 0.2.0 + 本模组 2.0.0`，迁移版 MechDawn 仅作自动开新档/读档驱动，无 CommonAPI/LDBTool；原游戏环境/存档已还原、测试档已清理）：
+  - 科技：DSPCore 原生应用 `2099` 于 index 359；运行期中文名称/描述/结论、升级页、紫糖 `i-matrix` 图标、四矩阵各 12 点/Hash 300000、功能 34 值 10、`+1000% 配送运输机速度` 文案全部正确。
+  - 运行时：新档成功挂载每星球系统；执行顺序中首轮发现 DSPCore 0.2.0 `CorePlanetSystem.Update` 在并行工厂 Tick 下不触发，已改为 `Lifecycle.OnUpdate` 帧级排空。最终挂载制造台后自动建立虚拟仓储、实体配送器与隐藏产物配送器（`bindings=1 hidden=1 pending=0`；隐藏实体 `modelId/colliderId/mmblockId=0`、Supply/仅伊卡洛斯、filter=1101、运输机 10 台 auto、充电功率=energyMax）。
+  - 功能：`PickFromStorage` 50→40→0 精确；`InsertIntoStorage` 5→4（cap=2×2），带 inc 6→4 且 `remainInc=2`；`guess` 需求筛选 0→1001；`inspect` 仅打开装配器窗口；拆除实体配送器后隐藏实体消失、虚拟仓储回收且宿主 `storageId=0`。
+  - 存档：保存生成 `DE_DSPCORE_SMOKE.dsv` 与 13,518 B `.dspcore`（记录隐藏映射 1 条）；重启自动读档后 DSPCore 将提示交给星球系统，`Init` 对账 `1/1` 并从原版连接重建 `bindings=1 hidden=1`，隐藏实体保持不可见、筛选 1101、重新取货 7 件成功。
+  - 日志：本模组/DSPCore 相关告警、错误、应用异常均为 0。实机证据归档于工作区 `_analysis/dispenser-dspcore-smoke/evidence/`（非发布包内容）。
+  - 最终交付 DLL（139,776 B，SHA-256 `D421E5E8FE8852879347545C75456E20727772A410B6DAE0D312398D8637807B`）在隔离环境复跑通过：新档挂载/隐藏创建/取放/猜测/检视/保存，以及重启读档 `Init 重建：绑定 1，实体配送器 1，隐藏配送器 1，侧车提示匹配 1/1` 后再次取货成功；最终产物两轮日志本模组告警/错误/异常均为 0。
+
 ## 1.3.0
 
 - **新增升级页科技「综合飞控系统」**（紫色四糖科技，科技 ID **2099**）：

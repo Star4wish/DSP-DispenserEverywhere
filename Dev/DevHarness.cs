@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using DispenserEverywhere.Core;
+using DSPCore;
 using HarmonyLib;
 using UnityEngine;
 
@@ -34,14 +35,14 @@ namespace DispenserEverywhere.Dev
         private static string _lastSignature;
         private static BlueprintData _bpCopied;
 
-        internal static void Init()
+        internal static void Init(ModContext mod)
         {
             try
             {
                 _dir = ModConfig.DevDir.Value;
                 if (string.IsNullOrEmpty(_dir))
                 {
-                    _dir = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
+                    _dir = mod != null ? mod.RootPath : null;
                 }
                 if (string.IsNullOrEmpty(_dir)) return;
 
@@ -121,6 +122,11 @@ namespace DispenserEverywhere.Dev
             return planet != null ? planet.factory : null;
         }
 
+        private static DispenserPlanetSystem Runtime(PlanetFactory factory)
+        {
+            return DispenserPlanetSystem.TryGet(factory, out var system) ? system : null;
+        }
+
         private static string Execute(string line)
         {
             var parts = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
@@ -183,6 +189,7 @@ namespace DispenserEverywhere.Dev
                 case "setdisp": return CmdSetDispenser(parts);
                 case "disps": return CmdDispensers();
                 case "refresh": return CmdRefresh();
+                case "planetsys": return CmdPlanetSystem();
                 case "techlist": return CmdTechList(parts);
                 case "techinfo": return CmdTechInfo(parts);
                 case "techstate": return CmdTechState(parts);
@@ -207,8 +214,22 @@ namespace DispenserEverywhere.Dev
                  + "inspect <objId>（模拟左键检视，报告窗口）| guess <dispenserEntityId> | guessbtn <dispenserEntityId>\n"
                  + "mdinfo [dispenserEntityId]（MultipleDelivery 桥接与 6 格筛选状态）\n"
                  + "recipes [type] [limit]（按配方类型列 id）| recipeinfo <recipeId>\n"
+                 + "planetsys ← 查看当前星球的 DSPCore PlanetSystem 绑定/隐藏/队列状态\n"
                  + "e2e [produced]  ← 一键端到端（制造台供给 → 储物仓需求）；e2echeck 查看结果\n"
                  + "simplace <hostEntityId> [dispenser=2107]  ← 模拟鼠标放置（走 BuildTool_Addon 全流程，验证放置补丁）";
+        }
+
+        private static string CmdPlanetSystem()
+        {
+            PlanetData planet;
+            var f = Factory(out planet);
+            if (f == null) return "无工厂（可能还在主菜单或尚未进入游戏）";
+            if (!DispenserPlanetSystem.TryGet(f, out var system)) return "DSPCore PlanetSystem 尚未挂载到当前工厂";
+            return "planet=" + planet.id + " factoryIndex=" + f.index
+                 + " bindings=" + system.BindingCount + " hidden=" + system.HiddenCount
+                 + " pendingEnsure=" + system.PendingEnsureCount + " pendingSync=" + system.PendingSyncCount
+                 + " importing=" + system.IsImporting + " busy=" + system.IsBusy
+                 + " linkerMappings=" + system.Linker.MappingCount;
         }
 
         // ───────────────────────── 科技诊断（只读） ─────────────────────────
@@ -470,7 +491,12 @@ namespace DispenserEverywhere.Dev
             int asmId = f.entityPool[eid].assemblerId;
             if (asmId <= 0) return "实体 " + eid + " 不是装配器";
             f.factorySystem.assemblerPool[asmId].SetRecipe(recipeId, f.entitySignPool);
-            try { HiddenDispensers.OnRecipeChanged(f, eid); HiddenDispensers.ForceSync(f, eid); } catch { }
+            try
+            {
+                var runtime = Runtime(f);
+                if (runtime != null) { runtime.OnRecipeChanged(f, eid); runtime.ForceSync(f, eid); }
+            }
+            catch { }
             return "实体 " + eid + " 装配器 " + asmId + " 配方设为 " + recipeId;
         }
 
@@ -508,15 +534,20 @@ namespace DispenserEverywhere.Dev
                 if (!wasActive) window._Close();
             }
             StartSyncForHost(f, host);
-            return "已通过真实 UI 回调设置配方 " + recipeId + "\n" + HiddenDispensers.DebugInfo(f, host);
+            var runtime = Runtime(f);
+            return "已通过真实 UI 回调设置配方 " + recipeId + "\n" + (runtime != null ? runtime.DebugInfo(f, host) : "星球系统未就绪");
         }
 
         private static void StartSyncForHost(PlanetFactory f, int host)
         {
             try
             {
-                HiddenDispensers.OnRecipeChanged(f, host);
-                HiddenDispensers.ForceSync(f, host);
+                var runtime = Runtime(f);
+                if (runtime != null)
+                {
+                    runtime.OnRecipeChanged(f, host);
+                    runtime.ForceSync(f, host);
+                }
             }
             catch { }
         }
@@ -605,29 +636,31 @@ namespace DispenserEverywhere.Dev
             PlanetData planet;
             var f = Factory(out planet);
             if (f == null) return "无工厂";
-            if (sub == "all") return HiddenDispensers.DumpAll(f);
+            var runtime = Runtime(f);
+            if (runtime == null) return "该星球的 DSPCore 星球系统尚未就绪";
+            if (sub == "all") return runtime.DumpAll(f);
             if (parts.Length < 3) return "用法：hdisp info|add|remove|sync <hostEntityId> | hdisp all";
             if (!int.TryParse(parts[2], out int host)) return "宿主实体非法";
             switch (sub)
             {
                 case "info":
-                    return HiddenDispensers.DebugInfo(f, host);
+                    return runtime.DebugInfo(f, host);
                 case "add":
                 {
-                    int eid = HiddenDispensers.ForceEnsure(f, host);
+                    int eid = runtime.ForceEnsure(f, host);
                     return eid > 0
-                        ? ("已确保隐藏配送器 entity=" + eid + "\n" + HiddenDispensers.DebugInfo(f, host))
-                        : ("未能创建/找到隐藏配送器（宿主需为装配器族且已有实体配送器）\n" + HiddenDispensers.DebugInfo(f, host));
+                        ? ("已确保隐藏配送器 entity=" + eid + "\n" + runtime.DebugInfo(f, host))
+                        : ("未能创建/找到隐藏配送器（宿主需为装配器族且已有实体配送器）\n" + runtime.DebugInfo(f, host));
                 }
                 case "sync":
                 {
-                    int eid = HiddenDispensers.ForceSync(f, host);
+                    int eid = runtime.ForceSync(f, host);
                     return eid > 0
-                        ? ("已同步\n" + HiddenDispensers.DebugInfo(f, host))
+                        ? ("已同步\n" + runtime.DebugInfo(f, host))
                         : "该宿主没有隐藏配送器（已排队补建，下一帧处理）";
                 }
                 case "remove":
-                    return HiddenDispensers.RemoveForHost(f, host) ? "已删除该宿主的隐藏配送器" : "该宿主没有隐藏配送器";
+                    return runtime.RemoveForHost(f, host) ? "已删除该宿主的隐藏配送器" : "该宿主没有隐藏配送器";
                 default:
                     return "未知子命令：" + sub;
             }
@@ -1462,7 +1495,8 @@ namespace DispenserEverywhere.Dev
             var f = Factory(out planet);
             if (f == null) return "无工厂";
             if (eid <= 0 || eid >= f.entityPool.Length) return "实体非法";
-            bool ok = DispenserLinker.RepairDispenser(f, eid);
+            var runtime = Runtime(f);
+            bool ok = runtime != null && runtime.Linker.RepairDispenser(f, eid);
             return "RepairDispenser(" + eid + ") => " + ok + "，linked=" + IsDispenserLinked(f, eid);
         }
 

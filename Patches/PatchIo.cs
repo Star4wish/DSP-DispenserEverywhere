@@ -74,7 +74,7 @@ namespace DispenserEverywhere.Patches
         {
             __result = 0;
             if (!ModConfig.Enabled.Value || !ModConfig.EnableSupply.Value) return true;
-            if (!VirtualStorages.TryGet(__instance, out var binding)) return true;
+            if (!DispenserPlanetSystem.TryGetBinding(__instance, out var binding)) return true;
 
             __result = HostInventory.PrecalcPick(binding.Factory, binding.HostEntityId, itemId, needCnt);
             Log.Debug("[Precalc] pick host=" + binding.HostEntityId + " item=" + itemId + " need=" + needCnt
@@ -89,7 +89,7 @@ namespace DispenserEverywhere.Patches
         {
             __result = 0;
             if (!ModConfig.Enabled.Value || !ModConfig.EnableDemand.Value) return true;
-            if (!VirtualStorages.TryGet(__instance, out var binding)) return true;
+            if (!DispenserPlanetSystem.TryGetBinding(__instance, out var binding)) return true;
 
             __result = HostInventory.PrecalcInsert(binding.Factory, binding.HostEntityId, itemId, needCnt);
             Log.Debug("[Precalc] insert host=" + binding.HostEntityId + " item=" + itemId + " need=" + needCnt
