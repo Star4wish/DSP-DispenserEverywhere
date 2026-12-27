@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $csproj = Join-Path $root 'DSP-DispenserEverywhere.csproj'
-$expectedDspCoreSha = 'C012B06B72F70F653664C62D83BAD51D5BDFA228CE8E560ACE36D8FB9052BCB2'
+$expectedDspCoreSha = '47654DC8470826BDB4648B1E735C8A4829368491DBDE6490558E075AED3D7C2F'
 $checks = 0
 
 function Pass([string]$message) {
@@ -20,7 +20,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $GameDir 'BepInEx\core\BepInEx.dll')
 
 $refHash = (Get-FileHash -LiteralPath (Join-Path $root 'refs\DSPCore.dll') -Algorithm SHA256).Hash
 if ($refHash -ne $expectedDspCoreSha) { throw "refs/DSPCore.dll hash mismatch: $refHash" }
-Pass "vendored DSPCore 0.2.0 reference matches the supplied archive ($($refHash.Substring(0,12))...)"
+Pass "vendored DSPCore 0.3.0 reference matches the released 0.3.0 package ($($refHash.Substring(0,12))...)"
 
 if (-not $SkipBuild) {
     $env:DSPGameDir = $GameDir
@@ -55,12 +55,12 @@ $bepRef = @($refs | Where-Object { $_.Name -eq 'BepInEx' })
 $harmonyRef = @($refs | Where-Object { $_.Name -eq '0Harmony' })
 if ($bepRef.Count -ne 1 -or $bepRef[0].Version.ToString() -ne '5.4.17.0') { throw "Expected BepInEx 5.4.17.0, got $($bepRef | ForEach-Object { $_.Version })" }
 if ($harmonyRef.Count -ne 1 -or $harmonyRef[0].Version.ToString() -ne '2.5.5.0') { throw "Expected 0Harmony 2.5.5.0, got $($harmonyRef | ForEach-Object { $_.Version })" }
-Pass 'BepInEx 5.4.17.0 / 0Harmony 2.5.5.0 references match the DSPCore 0.2.0 runtime baseline'
+Pass 'BepInEx 5.4.17.0 / 0Harmony 2.5.5.0 references match the DSPCore 0.3.0 runtime baseline'
 
 $manifest = Get-Content -LiteralPath (Join-Path $root 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $deps = @($manifest.dependencies)
-if ($deps -notcontains 'DSPModding-DSPCore-0.2.0') { throw 'manifest.json is missing DSPModding-DSPCore-0.2.0 dependency' }
-Pass 'Thunderstore manifest declares DSPModding-DSPCore-0.2.0'
+if ($deps -notcontains 'DSPModding-DSPCore-0.3.0') { throw 'manifest.json is missing DSPModding-DSPCore-0.3.0 dependency' }
+Pass 'Thunderstore manifest declares DSPModding-DSPCore-0.3.0'
 
 $pluginText = Get-Content -LiteralPath (Join-Path $root 'Plugin.cs') -Raw -Encoding UTF8
 $pluginVersion = [regex]::Match($pluginText, 'public const string Version = "([^"]+)"').Groups[1].Value
@@ -84,6 +84,9 @@ foreach ($f in $sourceFiles) {
         if ($trim -match '\bCommonAPI\b|\bLDBTool\b|\bFinshed\b|using\s+BepInEx\.Configuration|ConfigEntry<|\bConfig\.Bind\(|\bcfg\.Bind\(') {
             $legacyHits += ($f.FullName.Substring($root.Length + 1) + ':' + $lineNo + ': ' + $trim)
         }
+        if ($trim -match 'ForSettingsPage\(|\.AsUpgrade\(|: CorePlanetSystem\b|mod\.PlanetSystem<|\bmod\.CreateProtos\(|\bmod\.FinalizeProtos\(|\.Localization\.Add\(') {
+            $legacyHits += ($f.FullName.Substring($root.Length + 1) + ':' + $lineNo + ': ' + $trim)
+        }
     }
 }
 if ($legacyHits.Count -gt 0) {
@@ -95,18 +98,22 @@ Pass 'no live source usage of CommonAPI / LDBTool / BepInEx ConfigEntry / Config
 $required = @(
     @{ File = 'Plugin.cs'; Token = '[BepInDependency(DSPCorePlugin.PluginGuid)]'; Label = 'BepInDependency DSPCore' },
     @{ File = 'Plugin.cs'; Token = 'DspCore.Bind(this)'; Label = 'DspCore.Bind' },
-    @{ File = 'Plugin.cs'; Token = 'Mod.PlanetSystem<DispenserPlanetSystem>'; Label = 'PlanetSystem registration' },
+    @{ File = 'Plugin.cs'; Token = 'Mod.Save.Register('; Label = 'DSPCore mod.Save registration' },
     @{ File = 'Plugin.cs'; Token = 'Lifecycle.OnUpdate(DispenserPlanetSystem.TickAll)'; Label = 'DSPCore frame lifecycle -> hidden queue' },
     @{ File = 'ModConfig.cs'; Token = 'OptionsSection('; Label = 'DSPCore OptionsSection' },
+    @{ File = 'ModConfig.cs'; Token = '.ShowInSettings()'; Label = 'DSPCore options settings-page visibility' },
     @{ File = 'ModConfig.cs'; Token = 'BindBool('; Label = 'DSPCore typed option binding' },
     @{ File = 'Core\FlightControlTech.cs'; Token = 'data.CreateTech('; Label = 'DSPCore Data builder CreateTech' },
-    @{ File = 'Core\FlightControlTech.cs'; Token = '.AsUpgrade()'; Label = 'DSPCore explicit upgrade page projection' },
+    @{ File = 'Core\FlightControlTech.cs'; Token = 'ResearchCost.Hash('; Label = 'DSPCore ResearchCost declaration' },
+    @{ File = 'Core\FlightControlTech.cs'; Token = 'new ProtoStableId('; Label = 'DSPCore stable identity declaration' },
+    @{ File = 'Core\FlightControlTech.cs'; Token = '.Page(TechPage.Upgrade)'; Label = 'DSPCore explicit upgrade page projection' },
+    @{ File = 'Core\FlightControlTech.cs'; Token = 'mod.Data('; Label = 'DSPCore Data phase' },
     @{ File = 'Core\FlightControlTech.cs'; Token = 'mod.DataFinalFixes('; Label = 'DSPCore DataFinalFixes ID readback' },
-    @{ File = 'Localization.cs'; Token = 'mod.Text('; Label = 'DSPCore localization registration' },
+    @{ File = 'Localization.cs'; Token = 'mod.Localization.SetText('; Label = 'DSPCore localization registration' },
     @{ File = 'Patches\PatchRegistry.cs'; Token = 'mod.Patch('; Label = 'DSPCore patch platform' },
-    @{ File = 'Core\DispenserPlanetSystem.cs'; Token = ': CorePlanetSystem'; Label = 'DSPCore CorePlanetSystem implementation' },
-    @{ File = 'Core\DispenserPlanetSystem.cs'; Token = 'override void Export(BinaryWriter'; Label = 'DSPCore planet system sidecar export' },
-    @{ File = 'Core\DispenserPlanetSystem.cs'; Token = 'override void Import(BinaryReader'; Label = 'DSPCore planet system sidecar import' }
+    @{ File = 'Core\DispenserPlanetSystem.cs'; Token = 'ConditionalWeakTable<PlanetFactory, DispenserPlanetSystem>'; Label = 'MOD-managed per-factory system registry' },
+    @{ File = 'Core\DispenserPlanetSystem.cs'; Token = 'internal static void SaveHiddenMappings(BinaryWriter'; Label = 'DSPCore mod.Save sidecar export' },
+    @{ File = 'Core\DispenserPlanetSystem.cs'; Token = 'internal static void LoadHiddenMappings(BinaryReader'; Label = 'DSPCore mod.Save sidecar import' }
 )
 foreach ($item in $required) {
     $text = Get-Content -LiteralPath (Join-Path $root $item.File) -Raw -Encoding UTF8

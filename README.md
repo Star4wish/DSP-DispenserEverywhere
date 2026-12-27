@@ -2,14 +2,14 @@
 
 让原版 **物流配送器（2107）** 可以安装在 **制造台 / 熔炉 / 化工厂 / 精炼厂 / 粒子对撞机 / 战场分析基站** 上，让 **大型采矿机** 可被配送机取货，并与 **MultipleDelivery（六格配送器）** 兼容。
 
-> 当前版本：**v2.0.0（DSPCore 0.2.0 原生重构版）**。全部模组代码迁到 DSPCore 0.2.0 的绑定、配置、内容注册、补丁平台、本地化与星球系统生命周期；不再依赖 CommonAPI 或 LDBTool，**不保证兼容 v1 旧存档**（请使用新档验证）。玩法范围与 v1.3.0 对齐：全建筑挂载、液体建筑、六格智能猜测、隐藏产物配送器、蓝图、综合飞控系统。
+> 当前版本：**v2.1.0（DSPCore 0.3.0 原生版）**。模组使用 DSPCore 0.3.0 的绑定、配置、内容注册、补丁平台、本地化、存档与生命周期接口；不再依赖 CommonAPI 或 LDBTool，**不保证兼容 v1 旧存档**（请使用新档验证）。玩法范围与 v1.3.0 对齐：全建筑挂载、液体建筑、六格智能猜测、隐藏产物配送器、蓝图、综合飞控系统。
 
 ## 依赖
 
 | 依赖 | 说明 |
 |---|---|
 | BepInEx 5.4.17 | Thunderstore `xiaoye97-BepInEx-5.4.17` |
-| **DSPCore 0.2.0** | Thunderstore `DSPModding-DSPCore-0.2.0`，**必需**；本模组不再需要 CommonAPI、LDBTool、DSPModSave 或 BuildBarTool |
+| **DSPCore 0.3.0** | Thunderstore `DSPModding-DSPCore-0.3.0`，**必需**；本模组不再需要 CommonAPI、LDBTool、DSPModSave 或 BuildBarTool |
 
 其他模组若仍需要旧前置可继续安装；本模组自身不引用也不等待它们。
 
@@ -36,7 +36,7 @@
 - 运输机免费补满到上限，充电功率拉满（满功率快速充满），不需要玩家手动配置；
 - 不可见、不可点击，不占小地图；拆除实体配送器或宿主时同步删除；蓝图复制不包含它、粘贴后自动补建；读档后保持隐藏与筛选；
 - 配置项 `[Behavior] EnableHiddenProductDispenser` 可关闭自动补建；已有隐藏产物配送器仍会随宿主同步筛选，拆除时清理；
-- 隐藏映射保存在 DSPCore 的 `.dspcore` 星球系统侧车中；若侧车缺失，加载时会从原版「同虚拟仓储 + 无 addon 连接」的关系自愈重建；
+- 隐藏映射保存在 DSPCore 的 `.dspcore` 侧车（`mod.Save` 存档块，按星球记录 host→hidden）中；若侧车缺失，加载时会从原版「同虚拟仓储 + 无 addon 连接」的关系自愈重建；
 - 多人联机（Nebula 等）暂未适配，联机请关闭该功能。
 
 ## 综合飞控系统（升级页四糖科技）
@@ -49,14 +49,14 @@
 - **升级效果**：**配送无人机（游戏内名「配送运输机」）飞行速度提升 1000%**。走原版科技功能 34：`logisticCourierSpeedScale += 10.0`，与原版「运输船引擎」系列的配送运输机速度升级按原版规则加法叠加，对全部配送器（含隐藏产物配送器）生效；
 - **图标**：使用原版「配送范围」最高等级（科技 4005）的无人机图标（`Icons/Tech/4005`，`IconTag=psfw5`）；
 - 名称、描述、结论使用 DSPCore 本地化 Key（`Localization.cs` 注册 zh-CN / en-US），由 DSPCore 在 Preload 阶段翻译；
-- 科技通过 `mod.Data(data => data.CreateTech(...).AsUpgrade()...)` 声明，由 DSPCore 统一追加 LDB、重建索引/依赖/图标缓存并持久化稳定 ID；**不等待 LDBTool、不直接改写 `LDB.techs.dataArray`、不反射私有字段**。
+- 科技通过 `mod.Data(data => data.CreateTech(new ProtoStableId(key, 2099), ResearchCost.Hash(...))...)` 声明（`.Name / .Description / .Page(TechPage.Upgrade) / .Position / .Configure`），运行时 ID 由 `mod.DataFinalFixes` 回填；DSPCore 统一追加 LDB、重建索引/依赖/图标缓存并持久化稳定 ID，**不等待 LDBTool、不直接改写 `LDB.techs.dataArray`、不反射私有字段**。
 
 > 速度加成计入原版保存的速度倍率；卸载 MOD 后已获得的原版科技效果是否保留取决于原版对未知/缺失科技的处理。
 
 ## 安装
 
 1. 安装 **BepInEx 5.4.17**；
-2. 安装 **DSPCore 0.2.0**（把 DSPCore 包的 `patchers` 与 `plugins` 合并到 BepInEx，保持目录结构）；
+2. 安装 **DSPCore 0.3.0**（把 DSPCore 包的 `patchers` 与 `plugins` 合并到 BepInEx，保持目录结构）；
 3. 把本模组的 `DSP-DispenserEverywhere.dll` 放进 `BepInEx/plugins/DSP-DispenserEverywhere/`（Thunderstore 包已按此结构打包）；
 4. 启动游戏，使用**新存档**；需要保留进度时请同时复制 `.dsv` 与同名 `.dspcore`。
 
@@ -68,16 +68,16 @@
 
 ## DSPCore 原生架构
 
-| 能力 | DSPCore 0.2.0 重构后的实现 |
+| 能力 | DSPCore 0.3.0 适配后的实现 |
 |---|---|
 | 绑定与依赖 | `[BepInDependency(DSPCorePlugin.PluginGuid)]` + `DspCore.Bind(this)`，全部入口挂在 `ModContext` |
-| 配置 | `mod.OptionsSection("General" / "Placement" / "Behavior" / "Compat" / "Dev")` + `BindBool/BindFloat/BindString`；自动写入独立 `.cfg` 并显示在原版「设置 → 模组设置」页 |
-| 科技内容 | `mod.Data(...)` → `CreateTech(stableKey, nameKey, hashNeeded, preferredId)` → `AsUpgrade / Description / Matrix / Position / Configure`；实际 LDB 追加与缓存重建由 DSPCore 完成 |
-| 本地化 | `mod.Localization.SetDefaultLanguage` + `mod.Text(key, language, value)`，覆盖 zh-CN / en-US；DSPCore 负责注入原版翻译表与回退 |
-| 条件补丁 | `mod.Patch(id, apply, description)` 由 DSPCore 条件补丁平台登记；玩法所需的 Harmony 钩子（放置、IO、蓝图、隐藏显示、UI 修复）保留在 `Patches/` |
-| 每星球状态 | `mod.PlanetSystem<DispenserPlanetSystem>(...)`（`CorePlanetSystem`）：绑定登记、虚拟仓储、建造成对修复、隐藏配送器注册/队列/Tick、拆除清理均归每颗星球的实例所有 |
-| 存档 | 隐藏映射由 `CorePlanetSystem.Export/Import` 写入 DSPCore `.dspcore` 侧车（带格式版本）；`Free/IntoOtherSave/Init` 清理运行时状态并从原版连接自愈重建 |
-| 生命周期 | 隐藏产物队列通过 `DSPCore.Lifecycle.OnUpdate` 每帧统一排空（实机并行工厂更新路径不触发 `CorePlanetSystem.Update`，故保留 `Update` 仅作串行路径兼容）；开发命令台同样经 `Lifecycle.OnUpdate / OnDestroyed` 接入 |
+| 配置 | `mod.OptionsSection("General" / "Placement" / "Behavior" / "Compat" / "Dev").ShowInSettings()` + `BindBool/BindFloat/BindString`；自动写入独立 `.cfg` 并显示在原版「设置 → 模组设置」页 |
+| 科技内容 | `mod.Data(...)` → `CreateTech(new ProtoStableId(key, 2099), ResearchCost.Hash(300000, 四色矩阵各 12 点))` → `Name / Description / Page(TechPage.Upgrade) / Position / Configure`；`mod.DataFinalFixes` 中通过 `data.TryGetTech` 回填运行时 ID；实际 LDB 追加与缓存重建由 DSPCore 完成 |
+| 本地化 | `mod.Localization.SetDefaultLanguage` + `mod.Localization.SetText(key, language, value)`，覆盖 zh-CN / en-US；DSPCore 负责注入原版翻译表与回退 |
+| 条件补丁 | `mod.Patch("game-hooks", apply, configure: options => options.Description = "...")` 由 DSPCore 条件补丁平台登记；玩法所需的 Harmony 钩子（放置、IO、蓝图、隐藏显示、UI 修复）保留在 `Patches/` |
+| 每星球状态 | `DispenserPlanetSystem` 由 MOD 自管：`ConditionalWeakTable<PlanetFactory, ...>` 按工厂懒创建；绑定登记、虚拟仓储、建造成对修复、隐藏配送器注册/队列/Tick、拆除清理均归每颗星球的实例所有（DSPCore 0.3.0 不再公开 `CorePlanetSystem` / PlanetSystem 注册） |
+| 存档 | 隐藏映射由 `mod.Save.Register(Load, Save, options => options.LoadOrder = CoreLoadOrder.Preload)` 写入 DSPCore `.dspcore` 侧车（格式版本 1，按星球 ID 存 host→hidden）；`PlanetFactory.Import` 前后重置运行时状态并从原版连接自愈重建 |
+| 生命周期 | 隐藏产物队列通过 `DSPCore.Lifecycle.OnUpdate` 每帧统一排空；`PlanetFactory.Import/Free` 钩子维护工厂级系统与读档重建；开发命令台同样经 `Lifecycle.OnUpdate / OnDestroyed` 接入 |
 | 弱引用索引 | 仅 `DispenserComponent` 无工厂参数的 Precalc/充能钩子通过 `ConditionalWeakTable` 定位所属星球系统，条目由系统维护并在释放时移除；不再有 `planetId -> dispatcher` 的全局静态注册表 |
 
 ### 玩法实现要点（保留）
@@ -116,6 +116,7 @@
 ## 已知限制
 
 - **v2.0.0 不保证兼容 v1 旧存档**：v1 的隐藏映射是运行时从旧连接扫描重建的；v2 改由 `.dspcore` 侧车 + 原版连接自愈，使用前建议新档或完整备份。迁移不负责清理旧版残留的 `.dspcore`/自定义数据。
+- **v2.1.0 存档格式说明**：隐藏映射由 `mod.Save` 单一存档块保存（按星球 ID）；v2.0.0 遗留的星球系统隐藏映射块不会被读取，但隐藏产物配送器会从原版「同虚拟仓储 + 无 addon 连接」关系自动重建，无需手动处理。
 - 隐藏产物配送器仅支持单人；多人联机（Nebula 等）暂未适配，联机请关闭 `EnableHiddenProductDispenser`。
 - 大型采矿机落点取塔顶，可用 `ExtraTopOffset` 微调；默认未开启 `AllowBigMiner`。
 - 分馏塔为独立分馏组件，不在支持范围。
@@ -125,15 +126,15 @@
 
 ## 验证
 
-- **离线校验**：`pwsh -NoProfile -File .\tools\verify-dspcore.ps1`。脚本会执行 Release 构建并检查：`refs/DSPCore.dll` 与提供的 DSPCore 0.2.0 包内 DLL SHA-256 一致、成品仅引用 DSPCore 且不引用 CommonAPI/LDBTool/DSPModSave/RecipeSlots、BepInEx 5.4.17.0 / 0Harmony 2.5.5.0 基线、manifest 必需依赖与三处版本一致、源码无旧库/旧配置 API、关键 DSPCore 接入点存在、旧静态注册表已删除。
-- **隔离实机冒烟（DSP 0.10.35.29151，BepInEx 5.4.17）**：临时备份原游戏 `plugins/patchers/config` 与存档目录，使用只含 `BepInEx 5.4.17 + DSPCore 0.2.0 + 本模组 2.0.0` 的干净环境（另加此前已验证的 DSPCore 原生版 MechDawn 仅作为无人值守开新档/自动读档驱动，无 CommonAPI/LDBTool），测试后已完整还原环境并删除测试存档。实测：
+- **离线校验**：`pwsh -NoProfile -File .\tools\verify-dspcore.ps1`。脚本会执行 Release 构建并检查：`refs/DSPCore.dll` 与 DSPCore 0.3.0 发布包 DLL SHA-256 `47654DC8...D3D7C2F` 一致、成品仅引用 DSPCore 且不引用 CommonAPI/LDBTool/DSPModSave/RecipeSlots、BepInEx 5.4.17.0 / 0Harmony 2.5.5.0 基线、manifest 必需依赖 `DSPModding-DSPCore-0.3.0` 与三处版本一致、源码无旧库/旧配置/已变更 API、关键 DSPCore 接入点存在、旧静态注册表已删除。
+- **v2.0.0（DSPCore 0.2.0）隔离实机冒烟记录（历史证据）**：临时备份原游戏 `plugins/patchers/config` 与存档目录，使用只含 `BepInEx 5.4.17 + DSPCore 0.2.0 + 本模组 2.0.0` 的干净环境（另加此前已验证的 DSPCore 原生版 MechDawn 仅作为无人值守开新档/自动读档驱动，无 CommonAPI/LDBTool），测试后已完整还原环境并删除测试存档。实测：
   - DSPCore 日志 `Applied Data proto 2099 ... to TechProto at index 359`；运行期 `techinfo 2099`：`nameTr=综合飞控系统`、中文描述/结论、`page=1`、图标 `IconPath=Icons/Tech/4005`、`IconTag=psfw5`、`iconSprite=4005 (80×80)`（与原版 4005「配送范围」为同一精灵）、四色矩阵 `[6001,6002,6003,6004]` 点数 `[12,12,12,12]`、Hash 300000、`functions=[34] values=[10]`、解锁文案 `+1000% 配送运输机速度`；
   - 新档星球 103 挂载 DSPCore 星球系统；生成制造台（2303）并挂配送器后：`bindings=1 hidden=1 pendingEnsure=0 pendingSync=0`，虚拟仓储 1 格为空；隐藏实体 `modelId=0/colliderId=0/mmblockId=0`、`storageMode=Supply/playerMode=Supply`、`filter=1101`、运输机 10 台且 `autoReplenish=True`、`energyPerTick=27000000=energyMax`；
   - `produced=50 → PickFromStorage(10)=10 → produced=40 → PickFromStorage(100)=40`；`InsertIntoStorage(5)=4 → served=4`（cap=requireCounts×bufferMul=2×2）；带增产点数插入 5 得 `inserted=4, remainInc=2`；`guess` 把需求筛选从 0 设为 1001；`inspect` 返回 `assembler=True storage=False`；
   - 拆除实体配送器：隐藏实体同步删除、`state 1` 的 `storageId=0`、`bindings=0 hidden=0`，日志确认虚拟仓储回收；
   - 存档生成 `DE_DSPCORE_SMOKE.dsv`（2,807,497 B）与 `.dspcore`（13,518 B），保存时日志记录隐藏映射 1 条；重启自动读档后 `.dspcore` 提示 1 条并被星球系统 `Init` 校验匹配 `1/1`，重建 `bindings=1 hidden=1`，隐藏实体三个显示 ID 仍为 0、筛选/模式保持，再次 `PickFromStorage` 取 7 件成功；
   - 两次实机日志中，本模组日志告警/错误 0 条、本模组 DSPCore 声明告警/错误 0 条、应用异常 0 条。
-- **最终交付物**：`bin/Release/DSP-DispenserEverywhere.dll` 139,776 B，SHA-256 `13286D1C79C26F935455A92F3260AFD993C3EDC5C0DFB5EC70AAF7F90D89674E`；图标改动后已在隔离环境实测 `LDB.techs.Select(2099)` 与 `LDB.techs.Select(4005)` 的 `IconPath/IconTag/iconSprite` 完全一致。
+- **v2.1.0 交付物**：`bin/Release/DSP-DispenserEverywhere.dll`（构建后记录于最终报告），Release 构建 0 警告 0 错误；离线校验 10 项全部通过；适配 DSPCore 0.3.0 发布包（`05741a4`）。
 
 ## 更新日志
 

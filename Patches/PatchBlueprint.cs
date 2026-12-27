@@ -64,9 +64,12 @@ namespace DispenserEverywhere.Patches
                         }
                         bp.condition = EBuildCondition.Ok;
                         changed = true;
-                        Log.Info("[Blueprint] 放行配送器预览（蓝图宿主 "
-                                 + (bp.input.desc.isBattleBase ? "基站" : "装配器族/采矿机")
-                                 + "，原条件=" + originalCondition + "）");
+                        if (Log.DebugThrottledDue("blueprint.force-host"))
+                        {
+                            Log.Debug("[Blueprint] 放行配送器预览（蓝图宿主 "
+                                      + (bp.input.desc.isBattleBase ? "基站" : "装配器族/采矿机")
+                                      + "，原条件=" + originalCondition + "）");
+                        }
                         continue;
                     }
                 }
@@ -82,7 +85,8 @@ namespace DispenserEverywhere.Patches
                         bp.inputToSlot = 0;
                         bp.condition = EBuildCondition.Ok;
                         changed = true;
-                        Log.Info("[Blueprint] 配送器预览按几何补蓝图内宿主预览（item=" + hostPreview.item.ID + "）");
+                        if (Log.DebugThrottledDue("blueprint.force-geometry"))
+                            Log.Debug("[Blueprint] 配送器预览按几何补蓝图内宿主预览（item=" + hostPreview.item.ID + "）");
                         continue;
                     }
                 }
@@ -103,7 +107,8 @@ namespace DispenserEverywhere.Patches
                         bp.inputToSlot = 0;
                         bp.condition = EBuildCondition.Ok;
                         changed = true;
-                        Log.Info("[Blueprint] 配送器预览按坐标补宿主 " + host);
+                        if (Log.DebugThrottledDue("blueprint.force-coordinate"))
+                            Log.Debug("[Blueprint] 配送器预览按坐标补宿主 " + host);
                     }
                 }
             }

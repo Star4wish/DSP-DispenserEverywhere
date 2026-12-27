@@ -23,15 +23,15 @@ namespace DispenserEverywhere
         internal static void Register(ModContext mod)
         {
             mod.Localization.SetDefaultLanguage("zh-CN");
-            mod.Text(ModTitleKey, "zh-CN", "配送器全建筑挂载");
-            mod.Text(ModTitleKey, "en-US", "Dispenser Everywhere");
+            mod.Localization.SetText(ModTitleKey, "zh-CN", "配送器全建筑挂载");
+            mod.Localization.SetText(ModTitleKey, "en-US", "Dispenser Everywhere");
 
-            mod.Text(TechNameKey, "zh-CN", TechNameZh);
-            mod.Text(TechNameKey, "en-US", TechNameEn);
-            mod.Text(TechDescKey, "zh-CN", TechDescriptionZh);
-            mod.Text(TechDescKey, "en-US", TechDescriptionEn);
-            mod.Text(TechConclusionKey, "zh-CN", TechConclusionZh);
-            mod.Text(TechConclusionKey, "en-US", TechConclusionEn);
+            mod.Localization.SetText(TechNameKey, "zh-CN", TechNameZh);
+            mod.Localization.SetText(TechNameKey, "en-US", TechNameEn);
+            mod.Localization.SetText(TechDescKey, "zh-CN", TechDescriptionZh);
+            mod.Localization.SetText(TechDescKey, "en-US", TechDescriptionEn);
+            mod.Localization.SetText(TechConclusionKey, "zh-CN", TechConclusionZh);
+            mod.Localization.SetText(TechConclusionKey, "en-US", TechConclusionEn);
         }
     }
 }

@@ -1,3 +1,6 @@
+using System;
+using System.Text;
+using System.Threading;
 using DispenserEverywhere.Core;
 using HarmonyLib;
 
@@ -22,7 +25,7 @@ namespace DispenserEverywhere.Patches
             if (HostInventory.TryPick(__instance, entityId, itemId, count, out int taken, out inc))
             {
                 __result = taken;
-                Log.Debug("[IO] Pick host=" + entityId + " item=" + itemId + " want=" + count + " -> " + taken);
+                IoDebugStats.NotePick(entityId, itemId, count, taken);
                 return false;
             }
             inc = 0;
@@ -41,8 +44,7 @@ namespace DispenserEverywhere.Patches
             if (HostInventory.TryInsert(__instance, entityId, itemId, count, inc, out int inserted, out remainInc))
             {
                 __result = inserted;
-                Log.Debug("[IO] Insert host=" + entityId + " item=" + itemId + " want=" + count + " -> " + inserted
-                          + " remainInc=" + remainInc);
+                IoDebugStats.NoteInsert(entityId, itemId, count, inserted, remainInc);
                 return false;
             }
             remainInc = inc;
@@ -77,8 +79,7 @@ namespace DispenserEverywhere.Patches
             if (!DispenserPlanetSystem.TryGetBinding(__instance, out var binding)) return true;
 
             __result = HostInventory.PrecalcPick(binding.Factory, binding.HostEntityId, itemId, needCnt);
-            Log.Debug("[Precalc] pick host=" + binding.HostEntityId + " item=" + itemId + " need=" + needCnt
-                      + " -> " + __result);
+            IoDebugStats.NotePrecalcPick(binding.HostEntityId, itemId, needCnt, __result);
             return false;
         }
 
@@ -92,9 +93,126 @@ namespace DispenserEverywhere.Patches
             if (!DispenserPlanetSystem.TryGetBinding(__instance, out var binding)) return true;
 
             __result = HostInventory.PrecalcInsert(binding.Factory, binding.HostEntityId, itemId, needCnt);
-            Log.Debug("[Precalc] insert host=" + binding.HostEntityId + " item=" + itemId + " need=" + needCnt
-                      + " -> " + __result);
+            IoDebugStats.NotePrecalcInsert(binding.HostEntityId, itemId, needCnt, __result);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// 取放/预判每 tick 都会被大量调用，逐次写日志会刷屏（实测几分钟就能把 LogOutput 撑到数十 MB）。
+    /// Verbose 开启时改为每秒最多一条汇总，保留调用次数与最近一次样本，便于排查。
+    /// </summary>
+    internal static class IoDebugStats
+    {
+        private const int IntervalMs = 1000;
+
+        private static int _pickCount;
+        private static int _insertCount;
+        private static int _precalcPickCount;
+        private static int _precalcInsertCount;
+        private static int _lastPickHost, _lastPickItem, _lastPickWant, _lastPickResult;
+        private static int _lastInsertHost, _lastInsertItem, _lastInsertWant, _lastInsertResult, _lastInsertRemainInc;
+        private static int _lastPrecalcPickHost, _lastPrecalcPickItem, _lastPrecalcPickNeed, _lastPrecalcPickResult;
+        private static int _lastPrecalcInsertHost, _lastPrecalcInsertItem, _lastPrecalcInsertNeed, _lastPrecalcInsertResult;
+        private static int _lastFlushTick;
+
+        internal static void NotePick(int host, int item, int want, int result)
+        {
+            if (!Log.IsVerbose) return;
+            _lastPickHost = host;
+            _lastPickItem = item;
+            _lastPickWant = want;
+            _lastPickResult = result;
+            Interlocked.Increment(ref _pickCount);
+            MaybeFlush();
+        }
+
+        internal static void NoteInsert(int host, int item, int want, int result, int remainInc)
+        {
+            if (!Log.IsVerbose) return;
+            _lastInsertHost = host;
+            _lastInsertItem = item;
+            _lastInsertWant = want;
+            _lastInsertResult = result;
+            _lastInsertRemainInc = remainInc;
+            Interlocked.Increment(ref _insertCount);
+            MaybeFlush();
+        }
+
+        internal static void NotePrecalcPick(int host, int item, int need, int result)
+        {
+            if (!Log.IsVerbose) return;
+            _lastPrecalcPickHost = host;
+            _lastPrecalcPickItem = item;
+            _lastPrecalcPickNeed = need;
+            _lastPrecalcPickResult = result;
+            Interlocked.Increment(ref _precalcPickCount);
+            MaybeFlush();
+        }
+
+        internal static void NotePrecalcInsert(int host, int item, int need, int result)
+        {
+            if (!Log.IsVerbose) return;
+            _lastPrecalcInsertHost = host;
+            _lastPrecalcInsertItem = item;
+            _lastPrecalcInsertNeed = need;
+            _lastPrecalcInsertResult = result;
+            Interlocked.Increment(ref _precalcInsertCount);
+            MaybeFlush();
+        }
+
+        private static void MaybeFlush()
+        {
+            int now = Environment.TickCount;
+            int last = Volatile.Read(ref _lastFlushTick);
+            if (unchecked(now - last) < IntervalMs) return;
+            if (Interlocked.CompareExchange(ref _lastFlushTick, now, last) != last) return;
+
+            int pick = Interlocked.Exchange(ref _pickCount, 0);
+            int insert = Interlocked.Exchange(ref _insertCount, 0);
+            int precalcPick = Interlocked.Exchange(ref _precalcPickCount, 0);
+            int precalcInsert = Interlocked.Exchange(ref _precalcInsertCount, 0);
+            if (pick == 0 && insert == 0 && precalcPick == 0 && precalcInsert == 0) return;
+
+            var sb = new StringBuilder(192);
+            sb.Append("[IO] ").Append(IntervalMs).Append("ms 汇总：");
+            if (pick > 0)
+            {
+                sb.Append("Pick=").Append(pick)
+                  .Append("（末次 host=").Append(_lastPickHost)
+                  .Append(" item=").Append(_lastPickItem)
+                  .Append(" want=").Append(_lastPickWant)
+                  .Append(" -> ").Append(_lastPickResult).Append("）");
+            }
+            if (insert > 0)
+            {
+                if (pick > 0) sb.Append("；");
+                sb.Append("Insert=").Append(insert)
+                  .Append("（末次 host=").Append(_lastInsertHost)
+                  .Append(" item=").Append(_lastInsertItem)
+                  .Append(" want=").Append(_lastInsertWant)
+                  .Append(" -> ").Append(_lastInsertResult)
+                  .Append(" remainInc=").Append(_lastInsertRemainInc).Append("）");
+            }
+            if (precalcPick > 0)
+            {
+                if (pick > 0 || insert > 0) sb.Append("；");
+                sb.Append("PrecalcPick=").Append(precalcPick)
+                  .Append("（末次 host=").Append(_lastPrecalcPickHost)
+                  .Append(" item=").Append(_lastPrecalcPickItem)
+                  .Append(" need=").Append(_lastPrecalcPickNeed)
+                  .Append(" -> ").Append(_lastPrecalcPickResult).Append("）");
+            }
+            if (precalcInsert > 0)
+            {
+                if (pick > 0 || insert > 0 || precalcPick > 0) sb.Append("；");
+                sb.Append("PrecalcInsert=").Append(precalcInsert)
+                  .Append("（末次 host=").Append(_lastPrecalcInsertHost)
+                  .Append(" item=").Append(_lastPrecalcInsertItem)
+                  .Append(" need=").Append(_lastPrecalcInsertNeed)
+                  .Append(" -> ").Append(_lastPrecalcInsertResult).Append("）");
+            }
+            Log.Debug(sb.ToString());
         }
     }
 }

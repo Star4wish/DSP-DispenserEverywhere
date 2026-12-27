@@ -21,11 +21,11 @@ namespace DispenserEverywhere.Patches
 
             var tool = __instance;
             var hand = tool.handPrefabDesc;
-            if (ModConfig.Verbose.Value)
+            if (Log.DebugThrottledDue("placement.raycast"))
             {
-                Log.Info("[Placement] UpdateRaycast postfix hand=model" + (hand != null ? hand.modelIndex.ToString() : "null")
-                         + " isDispenser=" + (hand != null && hand.isDispenser)
-                         + " castObjectId=" + tool.castObjectId);
+                Log.Debug("[Placement] UpdateRaycast postfix hand=model" + (hand != null ? hand.modelIndex.ToString() : "null")
+                          + " isDispenser=" + (hand != null && hand.isDispenser)
+                          + " castObjectId=" + tool.castObjectId);
             }
             if (hand == null || !hand.isDispenser) return;
 
@@ -33,11 +33,11 @@ namespace DispenserEverywhere.Patches
             if (tool.castObjectId != 0) return;
 
             int host = HostKinds.FindTargetEntity(tool);
-            if (ModConfig.Verbose.Value)
+            if (Log.DebugThrottledDue("placement.probe"))
             {
-                Log.Info("[Placement] 目标探测 host=" + host
-                         + " rayOrigin=" + tool.mouseRay.origin.ToString("F2")
-                         + " rayDir=" + tool.mouseRay.direction.ToString("F2"));
+                Log.Debug("[Placement] 目标探测 host=" + host
+                          + " rayOrigin=" + tool.mouseRay.origin.ToString("F2")
+                          + " rayDir=" + tool.mouseRay.direction.ToString("F2"));
             }
             if (host <= 0) return;
 
@@ -47,12 +47,14 @@ namespace DispenserEverywhere.Patches
             var kind = HostKinds.Classify(factory, host);
             if (!HostKinds.IsVirtual(kind) && kind != HostKind.BattleBase)
             {
-                Log.Debug("[Placement] 射线命中实体 " + host + "，但不是可挂载宿主（kind=" + kind + "）");
+                if (Log.DebugThrottledDue("placement.reject-kind"))
+                    Log.Debug("[Placement] 射线命中实体 " + host + "，但不是可挂载宿主（kind=" + kind + "）");
                 return;
             }
             if (!HostKinds.PlacementAllowed(kind))
             {
-                Log.Debug("[Placement] 宿主 " + host + " 类型 " + kind + " 未在配置中放行");
+                if (Log.DebugThrottledDue("placement.reject-config"))
+                    Log.Debug("[Placement] 宿主 " + host + " 类型 " + kind + " 未在配置中放行");
                 return;
             }
 
@@ -63,7 +65,8 @@ namespace DispenserEverywhere.Patches
             tool.cursorValid = true;
             tool.multiLevelCovering = true;
             try { tool.controller.cmd.test = top; } catch { /* 仅视觉/调试字段，失败不影响放置 */ }
-            Log.Debug("[Placement] 选中宿主 " + host + " kind=" + kind + " top=" + top.ToString("F2"));
+            if (Log.DebugThrottledDue("placement.select-host"))
+                Log.Debug("[Placement] 选中宿主 " + host + " kind=" + kind + " top=" + top.ToString("F2"));
         }
 
         [HarmonyPostfix]
@@ -136,11 +139,16 @@ namespace DispenserEverywhere.Patches
                 if (bp == null) continue;
                 if (bp.condition != EBuildCondition.Ok)
                 {
-                    Log.Info("[Placement] 宿主 " + host + "（" + kind + "）落点条件=" + bp.condition
-                             + (CanForce(bp.condition) && ModConfig.ForcePlacementOk.Value ? " → 强制放行" : "（保留）"));
-                    if (CanForce(bp.condition) && ModConfig.ForcePlacementOk.Value)
+                    bool force = CanForce(bp.condition) && ModConfig.ForcePlacementOk.Value;
+                    if (force)
                     {
+                        if (Log.DebugThrottledDue("placement.force-ok"))
+                            Log.Debug("[Placement] 宿主 " + host + "（" + kind + "）落点条件=" + bp.condition + " → 强制放行");
                         bp.condition = EBuildCondition.Ok;
+                    }
+                    else if (Log.DebugThrottledDue("placement.keep-condition"))
+                    {
+                        Log.Debug("[Placement] 宿主 " + host + "（" + kind + "）落点条件=" + bp.condition + "（保留）");
                     }
                 }
                 if (bp.condition != EBuildCondition.Ok) allOk = false;

@@ -5,10 +5,10 @@
     <AssemblyName>DSP-DispenserEverywhere</AssemblyName>
     <RootNamespace>DispenserEverywhere</RootNamespace>
 
-    <Version>2.0.0</Version>
-    <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.0.0</FileVersion>
-    <InformationalVersion>2.0.0</InformationalVersion>
+    <Version>2.1.0</Version>
+    <AssemblyVersion>2.1.0.0</AssemblyVersion>
+    <FileVersion>2.1.0.0</FileVersion>
+    <InformationalVersion>2.1.0</InformationalVersion>
 
     <Company>Star4wish</Company>
     <Product>DSP-DispenserEverywhere</Product>
@@ -44,8 +44,8 @@
     <PackageReference Include="BepInEx.PluginInfoProps" Version="1.1.0" PrivateAssets="all" />
     <PackageReference Include="DysonSphereProgram.GameLibs" Version="0.10.35.29088-r.0" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.2" PrivateAssets="all" />
-    <!-- DSPCore 0.2.0 作者侧引用（来自用户提供的 DSPModding-DSPCore-0.2.0.zip 的 plugins/DSPCore/DSPCore.dll）。
-         仅编译引用，不随本模组发布；运行时由 Thunderstore 依赖 DSPModding-DSPCore-0.2.0 提供。 -->
+    <!-- DSPCore 0.3.0 作者侧引用（来自 DSPCore 0.3.0 发布包的 plugins/DSPCore/DSPCore.dll，SHA-256 47654DC8...D3D7C2F）。
+         仅编译引用，不随本模组发布；运行时由 Thunderstore 依赖 DSPModding-DSPCore-0.3.0 提供。 -->
     <Reference Include="DSPCore">
       <HintPath>$(MSBuildThisFileDirectory)refs\DSPCore.dll</HintPath>
       <Private>false</Private>

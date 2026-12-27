@@ -1,7 +1,13 @@
 # CHANGELOG
 
-## 未发布
+## 2.1.0
 
+- **DSPCore 0.3.0 适配**：
+  - `manifest.json` 依赖改为 `DSPModding-DSPCore-0.3.0`；`refs/DSPCore.dll` 更新为 DSPCore 0.3.0 发布包（SHA-256 `47654DC8470826BDB4648B1E735C8A4829368491DBDE6490558E075AED3D7C2F`）；csproj / Plugin.cs / manifest 版本统一为 2.1.0。
+  - 科技注册迁移到 0.3.0 构建器：`data.CreateTech(new ProtoStableId(key, 2099), ResearchCost.Hash(300000, 四色矩阵各 12 点))` + `.Name/.Description/.Page(TechPage.Upgrade)/.Position/.Configure`；`mod.Data` / `mod.DataFinalFixes` 的回调选项改为 `options => options.Purpose = ...`，运行时 ID 通过 `data.TryGetTech` 回填。
+  - 本地化改为 `mod.Localization.SetDefaultLanguage("zh-CN")` + `mod.Localization.SetText(key, language, value)`；配置分区改为 `.ShowInSettings()`；条件补丁改为 `mod.Patch("game-hooks", apply, configure: options => options.Description = ...)`。
+  - DSPCore 0.3.0 不再公开 `CorePlanetSystem` / PlanetSystem 注册：每星球状态改为 MOD 自管（`ConditionalWeakTable<PlanetFactory, DispenserPlanetSystem>` 懒创建，`PlanetFactory.Import/Free` 钩子维护）；隐藏映射改用 `mod.Save.Register(Load, Save, options => options.LoadOrder = CoreLoadOrder.Preload)` 写入 `.dspcore` 侧车（格式版本 1，按星球 ID 记录 host→hidden）；读档后仍从原版连接自愈重建。旧 v2.0.0 的星球系统隐藏映射块不再读取，但不影响重建。
+- **修复日志刷屏**：取放/预判钩子不再逐 tick 写调试日志，改为开启 `Verbose` 时每秒最多输出一条汇总（含调用次数与末次样本）；放置/蓝图的落点条件检查等每帧日志改为限流调试日志（同一类别每 2 秒最多一条），并去掉未受开关保护的无条件 `Info` 日志。
 - **综合飞控系统（科技 2099）图标调整**：改用原版「配送范围」最高等级（科技 4005）的无人机图标（`Icons/Tech/4005`，`IconTag=psfw5`），替换此前沿用的紫色矩阵图标。已在隔离环境实测 `2099` 与 `4005` 的 `IconPath`、`IconTag` 与 `iconSprite`（80×80，`4005`）完全一致。
 
 ## 2.0.0

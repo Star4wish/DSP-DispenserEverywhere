@@ -9,9 +9,9 @@ namespace DispenserEverywhere.Patches
         internal static void InstallAll(ModContext mod, Harmony harmony)
         {
             mod.Patch(
-                id: Plugin.Guid + ":game-hooks",
+                id: "game-hooks",
                 apply: () => harmony.PatchAll(typeof(PatchRegistry).Assembly),
-                description: "Dispenser Everywhere 游戏运行时钩子（放置 / IO / 蓝图 / 隐藏配送器 / 兼容修复）");
+                configure: options => options.Description = "Dispenser Everywhere 游戏运行时钩子（放置 / IO / 蓝图 / 隐藏配送器 / 兼容修复）");
         }
     }
 }

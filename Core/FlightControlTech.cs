@@ -6,10 +6,10 @@ namespace DispenserEverywhere.Core
     /// <summary>
     /// 「综合飞控系统」——升级页的紫色四糖科技，改用 DSPCore 流式内容管线声明：
     ///   * mod.Data(data =&gt; data.CreateTech(...)) 自动分配稳定 ID（首选 2099）、重建 LDB 索引/依赖缓存；
-    ///   * .AsUpgrade() 显式投射到升级页，不依赖 ID 数值页规则；
-    ///   * .Description / mod.Text 使用本地化 Key，由 DSPCore 在 Preload 写入游戏翻译；
-    ///   * .Matrix(itemId, 12) × 4 + HashNeeded=300000 → 每色消耗 300000×12/3600 = 1000；
-    ///   * Configure 仅补充 DSPCore 0.2.0 构建器未公开的字段（SID、等级、功能 34、坐标、原版配送范围图标）；
+    ///   * ProtoStableId(key, preferredId) + .Page(TechPage.Upgrade) 显式投射到升级页；
+    ///   * .Name / .Description + mod.Localization.SetText 使用本地化 Key，由 DSPCore 写入游戏翻译；
+    ///   * ResearchCost.Hash(300000, 四种矩阵各 12 点) → 每色消耗 300000×12/3600 = 1000；
+    ///   * Configure 仅补充 DSPCore 0.3.0 构建器未公开的字段（SID、等级、功能 34、原版配送范围图标）；
     ///   * 不再等待 LDBTool、不再直接增删 LDB.techs.dataArray、不再反射私有字段。
     /// </summary>
     internal static class FlightControlTech
@@ -46,14 +46,18 @@ namespace DispenserEverywhere.Core
             {
                 mod.Data(data =>
                 {
-                    var builder = data.CreateTech(StableKey, Localization.TechNameKey, HashNeeded, PreferredId);
+                    var stableId = new ProtoStableId(StableKey, PreferredId);
+                    var cost = ResearchCost.Hash(
+                        HashNeeded,
+                        new ItemAmount(MatrixBlue, MatrixPointsEach),
+                        new ItemAmount(MatrixRed, MatrixPointsEach),
+                        new ItemAmount(MatrixYellow, MatrixPointsEach),
+                        new ItemAmount(MatrixPurple, MatrixPointsEach));
+                    var builder = data.CreateTech(stableId, cost);
                     builder
-                        .AsUpgrade()
+                        .Name(Localization.TechNameKey)
                         .Description(Localization.TechDescKey, Localization.TechConclusionKey)
-                        .Matrix(MatrixBlue, MatrixPointsEach)
-                        .Matrix(MatrixRed, MatrixPointsEach)
-                        .Matrix(MatrixYellow, MatrixPointsEach)
-                        .Matrix(MatrixPurple, MatrixPointsEach)
+                        .Page(TechPage.Upgrade)
                         .Position(TechPositionX, TechPositionY)
                         .Configure(proto =>
                         {
@@ -75,13 +79,12 @@ namespace DispenserEverywhere.Core
                             proto.IconTag = IconTag;
                         });
                     Proto = builder.Proto;
-                }, purpose: "综合飞控系统（升级页科技）");
+                }, options => options.Purpose = "综合飞控系统（升级页科技）");
                 LastStatus = "已声明到 DSPCore Data 管线，等待 DataFinalFixes 回填运行时 ID";
                 Log.Info("[Tech] " + LastStatus + "，Key=" + QualifiedKey + "，首选 ID=" + PreferredId);
                 mod.DataFinalFixes(data =>
                 {
-                    var registered = data.FindTech(StableKey);
-                    if (registered == null)
+                    if (!data.TryGetTech(StableKey, out var registered))
                     {
                         LastStatus = "DataFinalFixes 未找到已注册科技";
                         Log.Warn("[Tech] " + LastStatus + "，Key=" + QualifiedKey);
@@ -99,7 +102,7 @@ namespace DispenserEverywhere.Core
                              + " func=" + string.Join(",", registered.UnlockFunctions)
                              + " value=" + string.Join(",", registered.UnlockValues)
                              + " icon=" + (registered.iconSprite != null ? registered.iconSprite.name : "null"));
-                }, purpose: "综合飞控系统注册结果回填（稳定 ID → 运行时 ID）");
+                }, options => options.Purpose = "综合飞控系统注册结果回填（稳定 ID → 运行时 ID）");
             }
             catch (Exception ex)
             {

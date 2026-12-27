@@ -54,7 +54,7 @@ namespace DispenserEverywhere.Patches
 
             var factory = __instance.factory;
             if (factory == null) return;
-            // 读档时 DSPCore 星球系统在 .dspcore Postload 才创建；此时由系统 Init 扫描连接重建绑定。
+            // 读档时先由 DSPCore 存档回调（Preload）载入隐藏映射提示，再在 PlanetFactory.Import 后置重建绑定。
             if (!DispenserPlanetSystem.TryGet(factory, out var system)) return;
             system.OnDispenserConnected(factory, dispenserId, storageId);
         }
@@ -126,7 +126,7 @@ namespace DispenserEverywhere.Patches
         {
             try
             {
-                if (DispenserPlanetSystem.TryGet(__instance, out var system)) system.OnFactoryFree();
+                if (DispenserPlanetSystem.TryGetExisting(__instance, out var system)) system.OnFactoryFree();
             }
             catch { }
         }

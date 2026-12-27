@@ -1,33 +1,38 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using DSPCore;
+using System.Runtime.CompilerServices;
 
 namespace DispenserEverywhere.Core
 {
     /// <summary>
-    /// 配送器全建筑挂载的每星球运行时系统（DSPCore PlanetSystem）。
+    /// 配送器全建筑挂载的每星球运行时系统（MOD 自管，随 PlanetFactory 懒创建）。
     ///
-    /// 由 DSPCore 在 PlanetFactory 创建 / .dspcore Postload 时创建与恢复，接管原静态字典的全部职责：
+    /// 接管原静态字典的全部职责：
     ///   * 虚拟仓储绑定（只在本星球工厂内有效）；
     ///   * 蓝图成对修复的「预建造 → 实体」映射；
     ///   * 隐藏产物配送器的注册表、事件队列与主线程 Tick；
-    ///   * 隐藏映射写入 .dspcore 侧车，并在缺少侧车时从原版连接关系自愈重建。
+    ///   * 隐藏映射通过 DSPCore 0.3.0 的 mod.Save.Register 写入 .dspcore 侧车，
+    ///     并在缺少侧车数据时从原版连接关系自愈重建。
     /// </summary>
-    public sealed partial class DispenserPlanetSystem : CorePlanetSystem
+    public sealed partial class DispenserPlanetSystem
     {
-        internal const string PlanetSystemId = Plugin.Guid + ":planet";
         private const int SaveFormatVersion = 1;
+        private const int MaxPlanetsInSave = 1024;
         private const int MaxEntitiesPerTick = 32;
 
         private static readonly object ActiveLock = new object();
+        private static readonly object HintsLock = new object();
         private static readonly List<DispenserPlanetSystem> ActiveSystems = new List<DispenserPlanetSystem>();
+        private static readonly ConditionalWeakTable<PlanetFactory, DispenserPlanetSystem> Systems =
+            new ConditionalWeakTable<PlanetFactory, DispenserPlanetSystem>();
+        private static readonly Dictionary<int, Dictionary<int, int>> RestoredHiddenHints =
+            new Dictionary<int, Dictionary<int, int>>();
 
         private readonly Dictionary<int, HostBinding> _bindingsByStorageId = new Dictionary<int, HostBinding>();
         private readonly Dictionary<int, int> _hiddenByHost = new Dictionary<int, int>();
         private readonly Dictionary<int, int> _hostByHiddenEntity = new Dictionary<int, int>();
         private readonly Dictionary<int, DispenserComponent> _hiddenComponentsByEntity = new Dictionary<int, DispenserComponent>();
-        private readonly Dictionary<int, int> _restoredHiddenHints = new Dictionary<int, int>();
         private readonly HashSet<int> _pendingEnsure = new HashSet<int>();
         private readonly HashSet<int> _pendingSync = new HashSet<int>();
         private readonly DispenserLinker _linker;
@@ -38,12 +43,14 @@ namespace DispenserEverywhere.Core
         private bool _importing;
         private bool _processingQueues;
 
-        public DispenserPlanetSystem()
+        private DispenserPlanetSystem(PlanetFactory factory)
         {
+            Factory = factory;
             _linker = new DispenserLinker(this);
             lock (ActiveLock) ActiveSystems.Add(this);
         }
 
+        internal PlanetFactory Factory { get; }
         internal DispenserLinker Linker { get { return _linker; } }
         internal bool IsCreatingHidden { get { return _creatingHidden; } }
         internal bool IsImporting { get { return _importing; } }
@@ -56,8 +63,22 @@ namespace DispenserEverywhere.Core
         internal static bool TryGet(PlanetFactory factory, out DispenserPlanetSystem system)
         {
             system = null;
-            return factory != null
-                   && PlanetSystems.TryGet<DispenserPlanetSystem>(factory, PlanetSystemId, out system);
+            if (factory == null) return false;
+            lock (ActiveLock)
+            {
+                system = Systems.GetValue(factory, f => new DispenserPlanetSystem(f));
+            }
+            return true;
+        }
+
+        internal static bool TryGetExisting(PlanetFactory factory, out DispenserPlanetSystem system)
+        {
+            system = null;
+            if (factory == null) return false;
+            lock (ActiveLock)
+            {
+                return Systems.TryGetValue(factory, out system);
+            }
         }
 
         private static bool IsEntityAlive(PlanetFactory factory, int entityId)
@@ -67,87 +88,114 @@ namespace DispenserEverywhere.Core
                    && factory.entityPool[entityId].id == entityId;
         }
 
-        // ------------------------------------------------------------------ DSPCore planet lifecycle
+        // ------------------------------------------------------------------ 存档（DSPCore mod.Save）
 
-        public override void Init()
+        internal static void SaveHiddenMappings(BinaryWriter writer)
         {
-            // 读档场景：DSPCore 在 .dspcore Postload 阶段创建系统，此时原版 PlanetFactory.Import 已完成。
-            // 新局 / 运行期首次创建：工厂为空，重建为空操作；之后的导入会由 OnFactoryImported 再触发重建。
-            RebuildFromFactory("Init");
-        }
-
-        public override void Free()
-        {
-            lock (ActiveLock) ActiveSystems.Remove(this);
-            ClearRuntimeState();
-            _restoredHiddenHints.Clear();
-            _importing = false;
-            _creatingHidden = false;
-            _connectingHidden = false;
-            _removingHidden = false;
-        }
-
-        public override void IntoOtherSave()
-        {
-            ClearRuntimeState();
-            _restoredHiddenHints.Clear();
-            _importing = false;
-        }
-
-        public override void Export(BinaryWriter writer)
-        {
-            var pairs = new List<KeyValuePair<int, int>>();
-            var factory = Factory;
-            foreach (var kv in _hiddenByHost)
+            if (writer == null) return;
+            var byPlanet = new Dictionary<int, List<KeyValuePair<int, int>>>();
+            DispenserPlanetSystem[] snapshot;
+            lock (ActiveLock) snapshot = ActiveSystems.ToArray();
+            for (int i = 0; i < snapshot.Length; i++)
             {
-                if (IsEntityAlive(factory, kv.Key) && IsEntityAlive(factory, kv.Value))
+                var system = snapshot[i];
+                var factory = system.Factory;
+                if (factory == null || factory.planet == null || factory.entityPool == null) continue;
+                int planetId = factory.planet.id;
+                if (planetId <= 0) continue;
+                foreach (var kv in system._hiddenByHost)
                 {
+                    if (!IsEntityAlive(factory, kv.Key) || !IsEntityAlive(factory, kv.Value)) continue;
+                    if (!byPlanet.TryGetValue(planetId, out var pairs))
+                    {
+                        pairs = new List<KeyValuePair<int, int>>();
+                        byPlanet[planetId] = pairs;
+                    }
                     pairs.Add(kv);
                 }
             }
 
+            var planetIds = new List<int>(byPlanet.Keys);
+            planetIds.Sort();
+            int total = 0;
             writer.Write(SaveFormatVersion);
-            writer.Write(pairs.Count);
-            for (int i = 0; i < pairs.Count; i++)
+            writer.Write(planetIds.Count);
+            for (int i = 0; i < planetIds.Count; i++)
             {
-                writer.Write(pairs[i].Key);
-                writer.Write(pairs[i].Value);
+                int planetId = planetIds[i];
+                var pairs = byPlanet[planetId];
+                pairs.Sort((a, b) => a.Key.CompareTo(b.Key));
+                writer.Write(planetId);
+                writer.Write(pairs.Count);
+                for (int j = 0; j < pairs.Count; j++)
+                {
+                    writer.Write(pairs[j].Key);
+                    writer.Write(pairs[j].Value);
+                }
+                total += pairs.Count;
             }
-            Log.Debug("[PlanetSystem] 保存隐藏映射 " + pairs.Count + " 条");
+            Log.Debug("[PlanetSystem] 保存隐藏映射 " + total + " 条（" + planetIds.Count + " 个星球）");
         }
 
-        public override void Import(BinaryReader reader)
+        internal static void LoadHiddenMappings(BinaryReader reader)
         {
-            ClearRuntimeState();
-            _restoredHiddenHints.Clear();
+            ResetAllRuntimeState();
+            if (reader == null) return;
             int version = reader.ReadInt32();
             if (version < 1 || version > SaveFormatVersion)
             {
                 Log.Warn("[PlanetSystem] 忽略不支持的星球系统存档版本 " + version);
                 return;
             }
-            int count = reader.ReadInt32();
-            if (count < 0 || count > 1000000) throw new InvalidDataException("Invalid hidden dispenser count: " + count);
-            for (int i = 0; i < count; i++)
+            int planetCount = reader.ReadInt32();
+            if (planetCount < 0 || planetCount > MaxPlanetsInSave)
+                throw new InvalidDataException("Invalid hidden planet count: " + planetCount);
+            int total = 0;
+            for (int i = 0; i < planetCount; i++)
             {
-                int host = reader.ReadInt32();
-                int hidden = reader.ReadInt32();
-                if (host > 0 && hidden > 0) _restoredHiddenHints[host] = hidden;
+                int planetId = reader.ReadInt32();
+                int count = reader.ReadInt32();
+                if (count < 0 || count > 1000000) throw new InvalidDataException("Invalid hidden dispenser count: " + count);
+                Dictionary<int, int> hints = null;
+                if (planetId > 0)
+                {
+                    lock (HintsLock)
+                    {
+                        if (!RestoredHiddenHints.TryGetValue(planetId, out hints))
+                        {
+                            hints = new Dictionary<int, int>();
+                            RestoredHiddenHints[planetId] = hints;
+                        }
+                    }
+                }
+                for (int j = 0; j < count; j++)
+                {
+                    int host = reader.ReadInt32();
+                    int hidden = reader.ReadInt32();
+                    if (hints != null && host > 0 && hidden > 0)
+                    {
+                        hints[host] = hidden;
+                        total++;
+                    }
+                }
             }
-            Log.Debug("[PlanetSystem] 读取隐藏映射提示 " + _restoredHiddenHints.Count + " 条");
+            Log.Debug("[PlanetSystem] 读取隐藏映射提示 " + total + " 条（" + planetCount + " 个星球）");
         }
 
-        public override void Update(long time, bool isActive)
+        private static Dictionary<int, int> TakeRestoredHiddenHints(int planetId)
         {
-            ProcessPendingQueues();
+            if (planetId <= 0) return new Dictionary<int, int>();
+            lock (HintsLock)
+            {
+                if (!RestoredHiddenHints.TryGetValue(planetId, out var hints)) return new Dictionary<int, int>();
+                RestoredHiddenHints.Remove(planetId);
+                return hints;
+            }
         }
 
-        /// <summary>
-        /// 由 DSPCore.Lifecycle.OnUpdate 每帧驱动。
-        /// DSPCore 0.2.0 的 CorePlanetSystem.Update 只挂在串行 FactorySystem.GameTick；实机多线程工厂更新
-        /// 走 FactorySystemFacilityGameTick_Parallel，该回调不触发。因此隐藏产物队列改由 DSPCore 的帧级
-        /// Lifecycle.OnUpdate 排空；CorePlanetSystem.Update 仍保留为串行 Tick 路径的兼容入口，二者幂等。
-        /// </summary>
+        // ------------------------------------------------------------------ 帧级驱动
+
+        /// <summary>由 DSPCore.Lifecycle.OnUpdate 每帧驱动，统一排空各星球的隐藏产物队列。</summary>
         internal static void TickAll()
         {
             if (!ModConfig.Enabled.Value) return;
@@ -234,10 +282,8 @@ namespace DispenserEverywhere.Core
 
         internal void OnFactoryImportBegin()
         {
-            // 丢弃旧工厂对象的缓存绑定与隐藏映射，保留已从 .dspcore 读出的提示（仅用于对账日志）。
-            var hints = new Dictionary<int, int>(_restoredHiddenHints);
+            // 丢弃旧工厂对象的缓存绑定与隐藏映射；读档提示保存在全局表里，由 Import 后置重建消费。
             ClearRuntimeState();
-            foreach (var kv in hints) _restoredHiddenHints[kv.Key] = kv.Value;
             _importing = true;
         }
 
@@ -249,14 +295,37 @@ namespace DispenserEverywhere.Core
 
         internal void OnFactoryFree()
         {
+            lock (ActiveLock)
+            {
+                Systems.Remove(Factory);
+                ActiveSystems.Remove(this);
+            }
             ClearRuntimeState();
-            _restoredHiddenHints.Clear();
             _importing = false;
+            _creatingHidden = false;
+            _connectingHidden = false;
+            _removingHidden = false;
         }
 
         internal static void ClearRuntimeRegistry()
         {
-            lock (ActiveLock) ActiveSystems.Clear();
+            ResetAllRuntimeState();
+        }
+
+        private static void ResetAllRuntimeState()
+        {
+            DispenserPlanetSystem[] snapshot;
+            lock (ActiveLock)
+            {
+                snapshot = ActiveSystems.ToArray();
+                for (int i = 0; i < snapshot.Length; i++)
+                {
+                    if (snapshot[i].Factory != null) Systems.Remove(snapshot[i].Factory);
+                }
+                ActiveSystems.Clear();
+            }
+            for (int i = 0; i < snapshot.Length; i++) snapshot[i].ClearRuntimeState();
+            lock (HintsLock) RestoredHiddenHints.Clear();
         }
 
         /// <summary>
@@ -265,13 +334,13 @@ namespace DispenserEverywhere.Core
         /// </summary>
         internal void RebuildFromFactory(string reason)
         {
-            var hints = new Dictionary<int, int>(_restoredHiddenHints);
-            ClearRuntimeState();
             var factory = Factory;
+            int planetId = factory != null && factory.planet != null ? factory.planet.id : 0;
+            var hints = TakeRestoredHiddenHints(planetId);
+            ClearRuntimeState();
             if (factory == null || factory.transport == null || factory.transport.dispenserPool == null
                 || factory.entityPool == null || factory.factoryStorage == null)
             {
-                _restoredHiddenHints.Clear();
                 return;
             }
 
@@ -319,7 +388,6 @@ namespace DispenserEverywhere.Core
                     if (_hiddenByHost.TryGetValue(kv.Key, out int actual) && actual == kv.Value) matchedHints++;
                 }
             }
-            _restoredHiddenHints.Clear();
             Log.Info("[PlanetSystem] " + reason + " 重建：绑定 " + bindings + "，实体配送器 " + physical
                      + "，隐藏配送器 " + hidden + "，侧车提示匹配 " + matchedHints + "/" + hints.Count
                      + "，待处理队列 " + _pendingEnsure.Count + "/" + _pendingSync.Count);
