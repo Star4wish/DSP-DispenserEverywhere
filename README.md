@@ -47,6 +47,7 @@
 - **前置**：无前置科技，可直接加入研究队列；
 - **研究消耗**：蓝糖 ×1000、红糖 ×1000、黄糖 ×1000、紫糖 ×1000（四种矩阵各 12 点、`HashNeeded=300000`，按原版公式 `300000 × 12 / 3600 = 1000`）；
 - **升级效果**：**配送无人机（游戏内名「配送运输机」）飞行速度提升 1000%**。走原版科技功能 34：`logisticCourierSpeedScale += 10.0`，与原版「运输船引擎」系列的配送运输机速度升级按原版规则加法叠加，对全部配送器（含隐藏产物配送器）生效；
+- **图标**：使用原版「配送范围」最高等级（科技 4005）的无人机图标（`Icons/Tech/4005`，`IconTag=psfw5`）；
 - 名称、描述、结论使用 DSPCore 本地化 Key（`Localization.cs` 注册 zh-CN / en-US），由 DSPCore 在 Preload 阶段翻译；
 - 科技通过 `mod.Data(data => data.CreateTech(...).AsUpgrade()...)` 声明，由 DSPCore 统一追加 LDB、重建索引/依赖/图标缓存并持久化稳定 ID；**不等待 LDBTool、不直接改写 `LDB.techs.dataArray`、不反射私有字段**。
 
@@ -126,13 +127,13 @@
 
 - **离线校验**：`pwsh -NoProfile -File .\tools\verify-dspcore.ps1`。脚本会执行 Release 构建并检查：`refs/DSPCore.dll` 与提供的 DSPCore 0.2.0 包内 DLL SHA-256 一致、成品仅引用 DSPCore 且不引用 CommonAPI/LDBTool/DSPModSave/RecipeSlots、BepInEx 5.4.17.0 / 0Harmony 2.5.5.0 基线、manifest 必需依赖与三处版本一致、源码无旧库/旧配置 API、关键 DSPCore 接入点存在、旧静态注册表已删除。
 - **隔离实机冒烟（DSP 0.10.35.29151，BepInEx 5.4.17）**：临时备份原游戏 `plugins/patchers/config` 与存档目录，使用只含 `BepInEx 5.4.17 + DSPCore 0.2.0 + 本模组 2.0.0` 的干净环境（另加此前已验证的 DSPCore 原生版 MechDawn 仅作为无人值守开新档/自动读档驱动，无 CommonAPI/LDBTool），测试后已完整还原环境并删除测试存档。实测：
-  - DSPCore 日志 `Applied Data proto 2099 ... to TechProto at index 359`；运行期 `techinfo 2099`：`nameTr=综合飞控系统`、中文描述/结论、`page=1`、`iconSprite=i-matrix (80×80)`、四色矩阵 `[6001,6002,6003,6004]` 点数 `[12,12,12,12]`、Hash 300000、`functions=[34] values=[10]`、解锁文案 `+1000% 配送运输机速度`；
+  - DSPCore 日志 `Applied Data proto 2099 ... to TechProto at index 359`；运行期 `techinfo 2099`：`nameTr=综合飞控系统`、中文描述/结论、`page=1`、图标 `IconPath=Icons/Tech/4005`、`IconTag=psfw5`、`iconSprite=4005 (80×80)`（与原版 4005「配送范围」为同一精灵）、四色矩阵 `[6001,6002,6003,6004]` 点数 `[12,12,12,12]`、Hash 300000、`functions=[34] values=[10]`、解锁文案 `+1000% 配送运输机速度`；
   - 新档星球 103 挂载 DSPCore 星球系统；生成制造台（2303）并挂配送器后：`bindings=1 hidden=1 pendingEnsure=0 pendingSync=0`，虚拟仓储 1 格为空；隐藏实体 `modelId=0/colliderId=0/mmblockId=0`、`storageMode=Supply/playerMode=Supply`、`filter=1101`、运输机 10 台且 `autoReplenish=True`、`energyPerTick=27000000=energyMax`；
   - `produced=50 → PickFromStorage(10)=10 → produced=40 → PickFromStorage(100)=40`；`InsertIntoStorage(5)=4 → served=4`（cap=requireCounts×bufferMul=2×2）；带增产点数插入 5 得 `inserted=4, remainInc=2`；`guess` 把需求筛选从 0 设为 1001；`inspect` 返回 `assembler=True storage=False`；
   - 拆除实体配送器：隐藏实体同步删除、`state 1` 的 `storageId=0`、`bindings=0 hidden=0`，日志确认虚拟仓储回收；
   - 存档生成 `DE_DSPCORE_SMOKE.dsv`（2,807,497 B）与 `.dspcore`（13,518 B），保存时日志记录隐藏映射 1 条；重启自动读档后 `.dspcore` 提示 1 条并被星球系统 `Init` 校验匹配 `1/1`，重建 `bindings=1 hidden=1`，隐藏实体三个显示 ID 仍为 0、筛选/模式保持，再次 `PickFromStorage` 取 7 件成功；
   - 两次实机日志中，本模组日志告警/错误 0 条、本模组 DSPCore 声明告警/错误 0 条、应用异常 0 条。
-- **最终交付物**：`bin/Release/DSP-DispenserEverywhere.dll` 139,776 B，SHA-256 `D421E5E8FE8852879347545C75456E20727772A410B6DAE0D312398D8637807B`；已用该最终 DLL 重新完成隔离新档→保存→重启读档复跑。
+- **最终交付物**：`bin/Release/DSP-DispenserEverywhere.dll` 139,776 B，SHA-256 `13286D1C79C26F935455A92F3260AFD993C3EDC5C0DFB5EC70AAF7F90D89674E`；图标改动后已在隔离环境实测 `LDB.techs.Select(2099)` 与 `LDB.techs.Select(4005)` 的 `IconPath/IconTag/iconSprite` 完全一致。
 
 ## 更新日志
 

@@ -9,7 +9,7 @@ namespace DispenserEverywhere.Core
     ///   * .AsUpgrade() 显式投射到升级页，不依赖 ID 数值页规则；
     ///   * .Description / mod.Text 使用本地化 Key，由 DSPCore 在 Preload 写入游戏翻译；
     ///   * .Matrix(itemId, 12) × 4 + HashNeeded=300000 → 每色消耗 300000×12/3600 = 1000；
-    ///   * Configure 仅补充 DSPCore 0.2.0 构建器未公开的字段（SID、等级、功能 34、坐标、原版紫糖图标）；
+    ///   * Configure 仅补充 DSPCore 0.2.0 构建器未公开的字段（SID、等级、功能 34、坐标、原版配送范围图标）；
     ///   * 不再等待 LDBTool、不再直接增删 LDB.techs.dataArray、不再反射私有字段。
     /// </summary>
     internal static class FlightControlTech
@@ -22,6 +22,8 @@ namespace DispenserEverywhere.Core
         internal const int MatrixRed = 6002;
         internal const int MatrixYellow = 6003;
         internal const int MatrixPurple = 6004;
+        internal const string IconPath = "Icons/Tech/4005";
+        internal const string IconTag = "psfw5";
         internal const int MatrixPointsEach = 12;
         internal const long HashNeeded = 300000;
         internal const int DroneSpeedFunction = 34;
@@ -68,12 +70,9 @@ namespace DispenserEverywhere.Core
                             proto.PreTechsMax = false;
                             proto.UnlockFunctions = new[] { DroneSpeedFunction };
                             proto.UnlockValues = new[] { DroneSpeedBonus };
-                            var purple = data.FindItem(MatrixPurple);
-                            if (purple != null)
-                            {
-                                proto.IconPath = purple.IconPath;
-                                proto.IconTag = purple.IconTag;
-                            }
+                            // 沿用原版「配送范围」最高等级（4005）的无人机图标；原版科技在 Preload 时按 IconPath 从全局 Resources 加载。
+                            proto.IconPath = IconPath;
+                            proto.IconTag = IconTag;
                         });
                     Proto = builder.Proto;
                 }, purpose: "综合飞控系统（升级页科技）");
